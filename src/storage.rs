@@ -1,6 +1,8 @@
+use crate::meal_plan::MealPlan;
 use crate::user::User;
 use crate::workout::Workout;
 use crate::workout_plan::WorkoutPlan;
+use serde::{Serialize, de::DeserializeOwned};
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
 
@@ -15,15 +17,25 @@ pub(crate) fn save_to_file_workout(workout: &Workout, file_path: &str) -> io::Re
     Ok(())
 }
 
-pub(crate) fn save_to_file_workout_plan(workout_plan: &WorkoutPlan, file_path: &str) -> io::Result<()> {
-    let file = OpenOptions::new()
+pub(crate) fn save_to_file_workout_plan(
+    workout_plan: &WorkoutPlan,
+    file_path: &str,
+) -> io::Result<()> {
+    append_plan(workout_plan, file_path)
+}
+
+pub(crate) fn save_meal_plan(plan: &MealPlan, file_path: &str) -> io::Result<()> {
+    append_plan(plan, file_path)
+}
+
+fn append_plan(plan: &impl Serialize, file_path: &str) -> io::Result<()> {
+    let mut line = serde_json::to_vec(plan)?;
+    line.push(b'\n');
+    OpenOptions::new()
         .create(true)
         .append(true)
-        .open(file_path)?;
-
-    serde_json::to_writer(&file, workout_plan)?;
-    writeln!(&file)?;
-    Ok(())
+        .open(file_path)?
+        .write_all(&line)
 }
 
 pub(crate) fn load_from_file_workout(file_path: &str) -> io::Result<Vec<Workout>> {
@@ -50,26 +62,24 @@ pub(crate) fn load_from_file_workout(file_path: &str) -> io::Result<Vec<Workout>
 }
 
 pub(crate) fn load_from_file_workout_plan(file_path: &str) -> io::Result<Vec<WorkoutPlan>> {
-    let file = match OpenOptions::new().read(true).open(file_path) {
-        Ok(f) => f,
-        Err(e) => {
-            if e.kind() == io::ErrorKind::NotFound {
-                return Ok(Vec::new());
-            } else {
-                return Err(e);
-            }
-        }
+    load_plans(file_path)
+}
+
+pub(crate) fn load_meal_plans(file_path: &str) -> io::Result<Vec<MealPlan>> {
+    load_plans(file_path)
+}
+
+fn load_plans<T: DeserializeOwned>(file_path: &str) -> io::Result<Vec<T>> {
+    let file = match fs::File::open(file_path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
     };
-    let reader = io::BufReader::new(file);
-    let mut workout_plans = Vec::new();
 
-    for line in reader.lines() {
-        let line = line?;
-        let workout_plan: WorkoutPlan = serde_json::from_str(&line)?;
-        workout_plans.push(workout_plan);
-    }
-
-    Ok(workout_plans)
+    io::BufReader::new(file)
+        .lines()
+        .map(|line| Ok(serde_json::from_str(&line?)?))
+        .collect()
 }
 
 pub(crate) fn load_users(file_path: &str) -> io::Result<Vec<User>> {

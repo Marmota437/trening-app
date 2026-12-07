@@ -77,7 +77,7 @@ impl WorkoutPlan {
     pub(crate) fn display(&self) {
         println!("  {}", self.name);
         for day in &self.plan {
-            println!("    Dzień {}", day.name);
+            println!("    Day {}", day.name);
             for exercise in &day.exercises {
                 println!(
                     "      {} — {} × {}–{}",
