@@ -34,7 +34,7 @@ struct GeneratedExercise {
     reps: String,
 }
 
-pub(crate) fn generate_day(prompt: &str) -> io::Result<PlannedDay> {
+pub(crate) fn generate_day(name: &str, prompt: &str) -> io::Result<PlannedDay> {
     let request = json!({
         "messages": [{ "role": "user", "content": prompt }],
         "temperature": 0,
@@ -87,7 +87,7 @@ pub(crate) fn generate_day(prompt: &str) -> io::Result<PlannedDay> {
         .into_iter()
         .map(GeneratedExercise::into_planned_exercise)
         .collect::<io::Result<Vec<_>>>()?;
-    Ok(PlannedDay::new("A".into(), exercises))
+    Ok(PlannedDay::new(name.into(), exercises))
 }
 
 impl GeneratedExercise {

@@ -16,17 +16,26 @@ const USERS_FILE: &str = "users.json";
 const WORKOUTS_FILE: &str = "entries.json";
 const DEMO_EXERCISE: &str = "Bench Press";
 const WORKOUT_PLAN_FILE: &str = "workout_plans.json";
-const MEAL_PLAN_FILE: &str = "meal_plans.jsonl";
+const MEAL_PLAN_FILE: &str = "meal_plans.json";
+const PLAN_USAGE: &str = "Usage: cargo run -- plan [--days 1-4] \"workout description\"";
 
 fn main() -> io::Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
     if let Some(command) = args.next() {
         return match command.as_str() {
-            "plan" => generate_workout_plan(&args.collect::<Vec<_>>().join(" ")),
-            _ => Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Usage: cargo run -- plan \"workout description\"",
-            )),
+            "plan" => {
+                let day_count = if args.peek().is_some_and(|arg| arg == "--days") {
+                    args.next();
+                    args.next()
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .filter(|count| (1..=4).contains(count))
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, PLAN_USAGE))?
+                } else {
+                    1
+                };
+                generate_workout_plan(day_count, &args.collect::<Vec<_>>().join(" "))
+            }
+            _ => Err(io::Error::new(io::ErrorKind::InvalidInput, PLAN_USAGE)),
         };
     }
 
@@ -106,7 +115,7 @@ fn demo_foods() -> [Food; 2] {
     ]
 }
 
-fn generate_workout_plan(prompt: &str) -> io::Result<()> {
+fn generate_workout_plan(day_count: usize, prompt: &str) -> io::Result<()> {
     if prompt.trim().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -114,9 +123,50 @@ fn generate_workout_plan(prompt: &str) -> io::Result<()> {
         ));
     }
 
-    let day = ai::generate_day(prompt)?;
+    let mut days: Vec<PlannedDay> = Vec::with_capacity(day_count);
+    for number in 1..=day_count {
+        let name = if day_count == 1 {
+            "A".into()
+        } else {
+            number.to_string()
+        };
+        let session_prompt = if day_count == 1 {
+            prompt.to_owned()
+        } else {
+            println!("Generating day {number} of {day_count}...");
+            let previous_sessions = days
+                .iter()
+                .enumerate()
+                .map(|(index, day)| {
+                    format!(
+                        "Day {}: {}",
+                        index + 1,
+                        day.exercise_names().collect::<Vec<_>>().join(", ")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!(
+                "User request: {prompt}\nGenerate only day {number} of {day_count}. Choose exercises for this session that fit the requested split, equipment, and schedule. If the user leaves the split open, choose one that suits their goal. Earlier sessions: {}.",
+                if previous_sessions.is_empty() {
+                    "none yet"
+                } else {
+                    &previous_sessions
+                }
+            )
+        };
+        days.push(ai::generate_day(&name, &session_prompt).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("Could not generate day {number}: {error}"),
+            )
+        })?);
+    }
+
     println!("Generated workout draft");
-    day.display();
+    for day in &days {
+        day.display();
+    }
 
     let users = storage::load_users(USERS_FILE)?;
     if users.is_empty() {
@@ -141,7 +191,7 @@ fn generate_workout_plan(prompt: &str) -> io::Result<()> {
         .ok()
         .and_then(|id| users.iter().find(|user| user.id() == id))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown user ID"))?;
-    let plan = WorkoutPlan::new(user.id(), "AI workout".into(), vec![day]);
+    let plan = WorkoutPlan::new(user.id(), "AI workout".into(), days);
     storage::save_to_file_workout_plan(&plan, WORKOUT_PLAN_FILE)?;
     println!("Saved workout plan for {}.", user.name());
     Ok(())

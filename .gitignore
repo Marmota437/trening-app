@@ -2,4 +2,5 @@
 entries.json
 /users.json
 /users.json.tmp
-/meal_plans.jsonl
+/meal_plans.json
+/workout_plans.json

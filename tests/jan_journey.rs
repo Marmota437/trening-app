@@ -71,7 +71,7 @@ fn jan_approves_a_generated_plan_and_sees_it_after_restart() {
         r#"#!/bin/sh
 set -eu
 while [ "$1" != "--data-binary" ]; do shift; done
-printf '%s' "$2" > request.json
+printf '%s\n' "$2" >> requests.jsonl
 [ "$3" = "http://127.0.0.1:8080/v1/chat/completions" ]
 cat response.json
 "#,
@@ -84,7 +84,7 @@ cat response.json
     )
     .unwrap();
 
-    let prompt = "I'm a beginner. Create a full-body dumbbell workout for one day.";
+    let prompt = "I want four full-body workouts with dumbbells and a bench.";
     let app = || {
         let mut command = Command::new(env!("CARGO_BIN_EXE_trening-app"));
         command.current_dir(path).env("PATH", &search_path);
@@ -92,7 +92,7 @@ cat response.json
     };
     for approval in ["\n", "7\n"] {
         let mut process = app()
-            .args(["plan", prompt])
+            .args(["plan", "--days", "4", prompt])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -119,13 +119,36 @@ cat response.json
         }
     }
 
-    let request: Value =
-        serde_json::from_slice(&fs::read(path.join("request.json")).unwrap()).unwrap();
-    assert_eq!(request["messages"][0]["content"], prompt);
+    let requests = fs::read_to_string(path.join("requests.jsonl")).unwrap();
+    let requests: Vec<Value> = requests
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 8);
+    for (index, request) in requests.iter().enumerate() {
+        let day = index % 4 + 1;
+        let content = request["messages"][0]["content"].as_str().unwrap();
+        assert!(content.contains(prompt), "{content}");
+        assert!(
+            content.contains(&format!("Generate only day {day} of 4")),
+            "{content}"
+        );
+        assert_eq!(
+            content.contains("Goblet squat, Dumbbell row"),
+            day > 1,
+            "{content}"
+        );
+        assert!(!content.contains("upper body") && !content.contains("lower body"));
+    }
 
     let saved = fs::read_to_string(path.join("workout_plans.json")).unwrap();
     let plan: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(plan["user_id"], 7);
+    let days = plan["plan"].as_array().unwrap();
+    assert_eq!(days.len(), 4);
+    for (index, day) in days.iter().enumerate() {
+        assert_eq!(day["name"], (index + 1).to_string());
+    }
     let exercises = plan["plan"][0]["exercises"].as_array().unwrap();
     assert_eq!(exercises[0]["min_reps"], 8);
     assert_eq!(exercises[0]["max_reps"], 12);
@@ -144,6 +167,7 @@ cat response.json
     assert!(jan_profile.contains("Latest weight: 79.5 kg"));
     assert!(jan_profile.contains("Goblet squat — 3 × 8–12"));
     assert!(jan_profile.contains("Dumbbell row — 2 × 10–10"));
+    assert!(jan_profile.contains("Day 4"));
     assert!(!ola_profile.contains("AI workout"));
     assert_eq!(
         fs::read_to_string(path.join("workout_plans.json")).unwrap(),

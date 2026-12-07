@@ -87,6 +87,10 @@ impl PlannedDay {
         PlannedDay { name, exercises }
     }
 
+    pub(crate) fn exercise_names(&self) -> impl Iterator<Item = &str> {
+        self.exercises.iter().map(|exercise| exercise.name.as_str())
+    }
+
     pub(crate) fn display(&self) {
         println!("    Day {}", self.name);
         for exercise in &self.exercises {
