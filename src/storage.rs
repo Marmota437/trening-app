@@ -1,5 +1,6 @@
+use crate::user::User;
 use crate::workout::Workout;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
 
 pub(crate) fn save_to_file(workout: &Workout, file_path: &str) -> io::Result<()> {
@@ -36,26 +37,45 @@ pub(crate) fn load_from_file(file_path: &str) -> io::Result<Vec<Workout>> {
     Ok(workouts)
 }
 
-pub(crate) fn clear_file(file_path: &str) -> io::Result<()> {
-    OpenOptions::new()
+pub(crate) fn load_users(file_path: &str) -> io::Result<Vec<User>> {
+    match fs::read(file_path) {
+        Ok(data) => Ok(serde_json::from_slice(&data)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn save_users(users: &[User], file_path: &str) -> io::Result<()> {
+    let data = serde_json::to_vec_pretty(users)?;
+    let temporary_path = format!("{file_path}.tmp");
+    let mut temporary = OpenOptions::new()
         .write(true)
-        .truncate(true)
-        .open(file_path)?;
-    Ok(())
+        .create_new(true)
+        .open(&temporary_path)?;
+    let result = temporary.write_all(&data).and_then(|()| {
+        drop(temporary);
+        fs::rename(&temporary_path, file_path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary_path);
+    }
+    result
 }
 
 pub(crate) fn search_for_exercise(
     file_path: &str,
     exercise_name: &str,
+    user_id: u32,
 ) -> io::Result<Vec<Workout>> {
     let workouts = load_from_file(file_path)?;
     let filtered_workouts: Vec<Workout> = workouts
         .into_iter()
         .filter(|workout| {
-            workout
-                .exercises()
-                .iter()
-                .any(|exercise| exercise.name == exercise_name)
+            workout.user_id() == user_id
+                && workout
+                    .exercises()
+                    .iter()
+                    .any(|exercise| exercise.name == exercise_name)
         })
         .collect();
     Ok(filtered_workouts)

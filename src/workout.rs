@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Workout {
     date: NaiveDate,
     exercises: Vec<ExerciseEntry>,
+    #[serde(default = "legacy_user_id")]
+    user_id: u32,
+}
+
+fn legacy_user_id() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,12 +38,20 @@ impl ExerciseEntry {
 }
 
 impl Workout {
-    pub(crate) fn new(date: NaiveDate, exercises: Vec<ExerciseEntry>) -> Self {
-        Workout { date, exercises }
+    pub(crate) fn new(date: NaiveDate, exercises: Vec<ExerciseEntry>, user_id: u32) -> Self {
+        Workout {
+            date,
+            exercises,
+            user_id,
+        }
     }
 
     pub(crate) fn exercises(&self) -> &[ExerciseEntry] {
         &self.exercises
+    }
+
+    pub(crate) fn user_id(&self) -> u32 {
+        self.user_id
     }
 
     pub(crate) fn display(&self) {
