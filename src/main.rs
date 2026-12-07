@@ -1,20 +1,30 @@
 mod storage;
 mod user;
 mod workout;
+mod workout_plan;
 
 use chrono::{Days, Local};
 use std::io;
 use user::User;
 use workout::{ExerciseEntry, SetEntry, Workout};
+use workout_plan::{PlannedDay, PlannedExercise, WorkoutPlan};
 
 const USERS_FILE: &str = "users.json";
 const WORKOUTS_FILE: &str = "entries.json";
 const DEMO_EXERCISE: &str = "Bench Press";
+const WORKOUT_PLAN_FILE: &str = "workout_plans.json";
 
 fn main() -> io::Result<()> {
     let mut users = storage::load_users(USERS_FILE)?;
     if users.is_empty() {
         users = create_demo_profiles()?;
+    }
+
+    let mut workout_plans = storage::load_from_file_workout_plan(WORKOUT_PLAN_FILE)?;
+    if workout_plans.is_empty() && users.iter().any(|user| user.id() == 1) {
+        let plan = create_demo_workout_plan()?;
+        storage::save_to_file_workout_plan(&plan, WORKOUT_PLAN_FILE)?;
+        workout_plans.push(plan);
     }
 
     for user in users {
@@ -27,6 +37,13 @@ fn main() -> io::Result<()> {
             );
         }
 
+        for plan in workout_plans
+            .iter()
+            .filter(|plan| plan.user_id() == user.id())
+        {
+            plan.display();
+        }
+
         let mut history = storage::search_for_exercise(WORKOUTS_FILE, DEMO_EXERCISE, user.id())?;
         Workout::sort_workouts_by_date(&mut history);
         for workout in history {
@@ -35,6 +52,22 @@ fn main() -> io::Result<()> {
     }
 
     Ok(())
+}
+
+fn create_demo_workout_plan() -> io::Result<WorkoutPlan> {
+    let bench_press = PlannedExercise::new("Bench Press".into(), 8, 12, 3)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let squat = PlannedExercise::new("Squat".into(), 6, 10, 3)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+
+    Ok(WorkoutPlan::new(
+        1,
+        "Plan A/B".into(),
+        vec![
+            PlannedDay::new("A".into(), vec![bench_press]),
+            PlannedDay::new("B".into(), vec![squat]),
+        ],
+    ))
 }
 
 fn create_demo_profiles() -> io::Result<Vec<User>> {
@@ -58,7 +91,7 @@ fn create_demo_profiles() -> io::Result<Vec<User>> {
                 )],
                 user_id,
             );
-            storage::save_to_file(&workout, WORKOUTS_FILE)?;
+            storage::save_to_file_workout(&workout, WORKOUTS_FILE)?;
         }
     }
 

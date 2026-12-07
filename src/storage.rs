@@ -1,9 +1,10 @@
 use crate::user::User;
 use crate::workout::Workout;
+use crate::workout_plan::WorkoutPlan;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, Write};
 
-pub(crate) fn save_to_file(workout: &Workout, file_path: &str) -> io::Result<()> {
+pub(crate) fn save_to_file_workout(workout: &Workout, file_path: &str) -> io::Result<()> {
     let file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -14,7 +15,18 @@ pub(crate) fn save_to_file(workout: &Workout, file_path: &str) -> io::Result<()>
     Ok(())
 }
 
-pub(crate) fn load_from_file(file_path: &str) -> io::Result<Vec<Workout>> {
+pub(crate) fn save_to_file_workout_plan(workout_plan: &WorkoutPlan, file_path: &str) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file_path)?;
+
+    serde_json::to_writer(&file, workout_plan)?;
+    writeln!(&file)?;
+    Ok(())
+}
+
+pub(crate) fn load_from_file_workout(file_path: &str) -> io::Result<Vec<Workout>> {
     let file = match OpenOptions::new().read(true).open(file_path) {
         Ok(f) => f,
         Err(e) => {
@@ -35,6 +47,29 @@ pub(crate) fn load_from_file(file_path: &str) -> io::Result<Vec<Workout>> {
     }
 
     Ok(workouts)
+}
+
+pub(crate) fn load_from_file_workout_plan(file_path: &str) -> io::Result<Vec<WorkoutPlan>> {
+    let file = match OpenOptions::new().read(true).open(file_path) {
+        Ok(f) => f,
+        Err(e) => {
+            if e.kind() == io::ErrorKind::NotFound {
+                return Ok(Vec::new());
+            } else {
+                return Err(e);
+            }
+        }
+    };
+    let reader = io::BufReader::new(file);
+    let mut workout_plans = Vec::new();
+
+    for line in reader.lines() {
+        let line = line?;
+        let workout_plan: WorkoutPlan = serde_json::from_str(&line)?;
+        workout_plans.push(workout_plan);
+    }
+
+    Ok(workout_plans)
 }
 
 pub(crate) fn load_users(file_path: &str) -> io::Result<Vec<User>> {
@@ -67,7 +102,7 @@ pub(crate) fn search_for_exercise(
     exercise_name: &str,
     user_id: u32,
 ) -> io::Result<Vec<Workout>> {
-    let workouts = load_from_file(file_path)?;
+    let workouts = load_from_file_workout(file_path)?;
     let filtered_workouts: Vec<Workout> = workouts
         .into_iter()
         .filter(|workout| {
