@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workout planner</title>
+<style>
+:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101714; color: #edf4ef; }
+body { margin: 0; }
+main { max-width: 62rem; margin: auto; padding: 3rem 1.25rem; }
+h1 { margin: 0 0 1.8rem; font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.05em; }
+h2 { margin-top: 0; }
+.layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+form, section { background: #17231e; border: 1px solid #36473e; border-radius: 1rem; padding: 1.4rem; }
+form { display: grid; gap: 1rem; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+label { display: block; font-size: .9rem; }
+select, input[type=number] { width: 100%; padding: .6rem; margin-top: .35rem; box-sizing: border-box; border: 1px solid #53675b; border-radius: .45rem; background: #101714; color: inherit; }
+fieldset { min-width: 0; padding: .75rem; border: 1px solid #53675b; border-radius: .45rem; }
+fieldset label { display: inline-block; margin: .25rem .5rem .25rem 0; }
+input { accent-color: #b7eea2; }
+input[type=range] { width: 100%; }
+output { float: right; color: #b7eea2; font-weight: 700; }
+button { padding: .8rem 1rem; border: 0; border-radius: .45rem; background: #b7eea2; color: #142418; font: inherit; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+article { border-top: 1px solid #36473e; }
+ul { padding-left: 1.2rem; }
+li { margin-block: .4rem; }
+#save { margin-top: .7rem; }
+#status { color: #c4d6ca; }
+@media (max-width: 45rem) { .layout { grid-template-columns: 1fr; } }
+</style>
+<main>
+<h1>Workout planner</h1>
+<div class="layout">
+<form id="settings">
+  <div class="row">
+    <label>Experience<select name="experience"><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option><option value="pro">Pro</option></select></label>
+    <label>Goal<select name="goal"><option value="general_fitness">General fitness</option><option value="strength">Strength</option><option value="muscle_gain">Muscle gain</option></select></label>
+  </div>
+  <div>
+    <label for="days">Training days per week <output id="dayCount" for="days">4</output></label>
+    <input id="days" name="days" type="range" min="1" max="7" value="4">
+  </div>
+  <label>Workout split<select id="split" name="split" required></select></label>
+  <div class="row">
+    <label>Minutes per session<input name="minutes" type="number" min="15" max="120" value="45" required></label>
+    <label>Exercises per day<input name="exercises" type="number" min="1" max="8" placeholder="Auto"></label>
+  </div>
+  <fieldset>
+    <legend>Equipment</legend>
+    <label><input type="checkbox" name="equipment" value="Bodyweight" checked> Bodyweight</label>
+    <label><input type="checkbox" name="equipment" value="Dumbbells" checked> Dumbbells</label>
+    <label><input type="checkbox" name="equipment" value="Bench" checked> Bench</label>
+    <label><input type="checkbox" name="equipment" value="Barbell"> Barbell</label>
+    <label><input type="checkbox" name="equipment" value="Machines"> Machines</label>
+    <label><input type="checkbox" name="equipment" value="Resistance bands"> Resistance bands</label>
+  </fieldset>
+  <button id="generate" disabled>Generate draft</button>
+</form>
+<section aria-labelledby="preview-title">
+  <h2 id="preview-title">Plan preview</h2>
+  <p id="status" role="status">Choose your settings to generate a draft.</p>
+  <div id="preview"></div>
+  <div id="approval" hidden>
+    <label>Save to profile<select id="profile"></select></label>
+    <button id="save">Save plan</button>
+  </div>
+</section>
+</div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const form = byId("settings");
+const range = byId("days");
+const split = byId("split");
+const generate = byId("generate");
+const profile = byId("profile");
+const save = byId("save");
+const status = byId("status");
+let draftId;
+let busy = false;
+
+async function api(url, data) {
+  const options = data === undefined ? undefined : {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(data)
+  };
+  const response = await fetch(url, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+async function updateSplits() {
+  const days = range.value;
+  byId("dayCount").value = days;
+  generate.disabled = true;
+  try {
+    const choices = await api("/api/splits/" + days);
+    if (range.value !== days) return;
+    const previous = split.value;
+    split.replaceChildren(new Option("Auto — let AI choose", "auto"));
+    for (const {id, label} of choices) {
+      split.add(new Option(id === "full_body" ? label + " ×" + days : label, id));
+    }
+    split.value = choices.some(choice => choice.id === previous) ? previous : "auto";
+    generate.disabled = busy;
+  } catch (error) { status.textContent = error.message; }
+}
+
+range.addEventListener("input", updateSplits);
+updateSplits();
+const profiles = api("/api/users").then(users => {
+  for (const user of users) profile.add(new Option(user.name, user.id));
+}).catch(error => { status.textContent = error.message; });
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  busy = true;
+  generate.disabled = true;
+  range.disabled = true;
+  byId("approval").hidden = true;
+  byId("preview").replaceChildren();
+  status.textContent = "Generating your sessions. This can take a few minutes.";
+  const values = new FormData(form);
+  try {
+    const result = await api("/api/draft", {
+      days: Number(range.value),
+      experience: values.get("experience"),
+      goal: values.get("goal"),
+      split: values.get("split"),
+      session_minutes: Number(values.get("minutes")),
+      exercises_per_day: Number(values.get("exercises")) || null,
+      equipment: values.getAll("equipment")
+    });
+    draftId = result.id;
+    for (const day of result.days) {
+      const article = document.createElement("article");
+      const heading = document.createElement("h3");
+      heading.textContent = "Day " + day.name;
+      const list = document.createElement("ul");
+      for (const exercise of day.exercises) {
+        const item = document.createElement("li");
+        const reps = exercise.min_reps === exercise.max_reps ? exercise.min_reps : exercise.min_reps + "–" + exercise.max_reps;
+        item.textContent = exercise.name + " — " + exercise.sets + " × " + reps;
+        list.append(item);
+      }
+      article.append(heading, list);
+      byId("preview").append(article);
+    }
+    await profiles;
+    byId("approval").hidden = !profile.options.length;
+    status.textContent = profile.options.length ? "Review the draft before saving." : "Run cargo run to create local profiles before saving.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy = false;
+    range.disabled = false;
+    generate.disabled = false;
+  }
+});
+
+save.addEventListener("click", async () => {
+  save.disabled = true;
+  generate.disabled = true;
+  try {
+    const result = await api("/api/save", {draft_id: draftId, user_id: Number(profile.value)});
+    status.textContent = result.message;
+    byId("approval").hidden = true;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    save.disabled = false;
+    generate.disabled = false;
+  }
+});
+</script>
+</html>

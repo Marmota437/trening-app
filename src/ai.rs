@@ -1,3 +1,4 @@
+use crate::plan_request::Split;
 use crate::workout_plan::{PlannedDay, PlannedExercise};
 use serde::Deserialize;
 use serde_json::json;
@@ -34,13 +35,8 @@ struct GeneratedExercise {
     reps: String,
 }
 
-pub(crate) fn generate_day(name: &str, prompt: &str) -> io::Result<PlannedDay> {
-    let request = json!({
-        "messages": [{ "role": "user", "content": prompt }],
-        "temperature": 0,
-        "max_tokens": 512
-    })
-    .to_string();
+fn complete(request: serde_json::Value) -> io::Result<String> {
+    let request = request.to_string();
 
     let output = Command::new("curl")
         .args([
@@ -67,12 +63,48 @@ pub(crate) fn generate_day(name: &str, prompt: &str) -> io::Result<PlannedDay> {
     }
 
     let response: ChatResponse = serde_json::from_slice(&output.stdout)?;
-    let choice = response
+    response
         .choices
-        .first()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty model response"))?;
+        .into_iter()
+        .next()
+        .map(|choice| choice.message.content)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty model response"))
+}
 
-    let exercises = match serde_json::from_str(&choice.message.content)? {
+pub(crate) fn choose_split(requirements: &str, splits: &[Split]) -> io::Result<String> {
+    let ids: Vec<_> = splits.iter().map(|split| split.id).collect();
+    let options = splits
+        .iter()
+        .map(|split| format!("{} = {}", split.id, split.label))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let answer = complete(json!({
+        "messages": [
+            {"role": "system", "content": "Choose one weekly workout split from the given options. Return its ID in the split field."},
+            {"role": "user", "content": format!("{requirements}. Options: {options}.")}
+        ],
+        "response_format": {
+            "type": "json_object",
+            "schema": {"type": "object", "properties": {"split": {"enum": ids}},
+                       "required": ["split"], "additionalProperties": false}
+        },
+        "temperature": 0,
+        "max_tokens": 64
+    }))?;
+    #[derive(Deserialize)]
+    struct Selection {
+        split: String,
+    }
+    Ok(serde_json::from_str::<Selection>(&answer)?.split)
+}
+
+pub(crate) fn generate_day(name: &str, prompt: &str) -> io::Result<PlannedDay> {
+    let answer = complete(json!({
+        "messages": [{ "role": "user", "content": prompt }],
+        "temperature": 0,
+        "max_tokens": 512
+    }))?;
+    let exercises = match serde_json::from_str(&answer)? {
         ModelResponse::Plan { workout } => workout,
         ModelResponse::Error { error } => return Err(io::Error::other(error)),
     };

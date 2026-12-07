@@ -1,7 +1,9 @@
 mod ai;
 mod meal_plan;
+mod plan_request;
 mod storage;
 mod user;
+mod web;
 mod workout;
 mod workout_plan;
 
@@ -17,18 +19,19 @@ const WORKOUTS_FILE: &str = "entries.json";
 const DEMO_EXERCISE: &str = "Bench Press";
 const WORKOUT_PLAN_FILE: &str = "workout_plans.json";
 const MEAL_PLAN_FILE: &str = "meal_plans.json";
-const PLAN_USAGE: &str = "Usage: cargo run -- plan [--days 1-4] \"workout description\"";
+const PLAN_USAGE: &str = "Usage: cargo run -- plan [--days 1-7] \"workout description\"";
 
 fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1).peekable();
     if let Some(command) = args.next() {
         return match command.as_str() {
+            "serve" => web::serve(),
             "plan" => {
                 let day_count = if args.peek().is_some_and(|arg| arg == "--days") {
                     args.next();
                     args.next()
                         .and_then(|value| value.parse::<usize>().ok())
-                        .filter(|count| (1..=4).contains(count))
+                        .filter(|count| (1..=7).contains(count))
                         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, PLAN_USAGE))?
                 } else {
                     1
