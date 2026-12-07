@@ -1,3 +1,4 @@
+mod ai;
 mod meal_plan;
 mod storage;
 mod user;
@@ -18,6 +19,17 @@ const WORKOUT_PLAN_FILE: &str = "workout_plans.json";
 const MEAL_PLAN_FILE: &str = "meal_plans.jsonl";
 
 fn main() -> io::Result<()> {
+    let mut args = std::env::args().skip(1);
+    if let Some(command) = args.next() {
+        return match command.as_str() {
+            "plan" => generate_workout_plan(&args.collect::<Vec<_>>().join(" ")),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Usage: cargo run -- plan \"workout description\"",
+            )),
+        };
+    }
+
     let mut users = storage::load_users(USERS_FILE)?;
     if users.is_empty() {
         users = create_demo_profiles()?;
@@ -92,6 +104,47 @@ fn demo_foods() -> [Food; 2] {
             },
         },
     ]
+}
+
+fn generate_workout_plan(prompt: &str) -> io::Result<()> {
+    if prompt.trim().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Provide a workout description after the plan command",
+        ));
+    }
+
+    let day = ai::generate_day(prompt)?;
+    println!("Generated workout draft");
+    day.display();
+
+    let users = storage::load_users(USERS_FILE)?;
+    if users.is_empty() {
+        println!("Run cargo run first to create profiles before saving a plan.");
+        return Ok(());
+    }
+
+    println!("Enter a user ID to save this draft, or press Enter to discard it:");
+    for user in &users {
+        println!("  {} — {}", user.id(), user.name());
+    }
+
+    let mut input = String::new();
+    io::stdin().read_line(&mut input)?;
+    if input.trim().is_empty() {
+        return Ok(());
+    }
+
+    let user = input
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .and_then(|id| users.iter().find(|user| user.id() == id))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown user ID"))?;
+    let plan = WorkoutPlan::new(user.id(), "AI workout".into(), vec![day]);
+    storage::save_to_file_workout_plan(&plan, WORKOUT_PLAN_FILE)?;
+    println!("Saved workout plan for {}.", user.name());
+    Ok(())
 }
 
 fn create_demo_meal_plan() -> MealPlan {

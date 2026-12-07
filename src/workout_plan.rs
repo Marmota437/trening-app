@@ -77,13 +77,7 @@ impl WorkoutPlan {
     pub(crate) fn display(&self) {
         println!("  {}", self.name);
         for day in &self.plan {
-            println!("    Day {}", day.name);
-            for exercise in &day.exercises {
-                println!(
-                    "      {} — {} × {}–{}",
-                    exercise.name, exercise.sets, exercise.min_reps, exercise.max_reps
-                );
-            }
+            day.display();
         }
     }
 }
@@ -91,5 +85,15 @@ impl WorkoutPlan {
 impl PlannedDay {
     pub(crate) fn new(name: String, exercises: Vec<PlannedExercise>) -> Self {
         PlannedDay { name, exercises }
+    }
+
+    pub(crate) fn display(&self) {
+        println!("    Day {}", self.name);
+        for exercise in &self.exercises {
+            println!(
+                "      {} — {} × {}–{}",
+                exercise.name, exercise.sets, exercise.min_reps, exercise.max_reps
+            );
+        }
     }
 }
