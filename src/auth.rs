@@ -1,6 +1,8 @@
 use argon2::{
     Argon2, password_hash::{self, PasswordHasher, PasswordVerifier, phc::PasswordHash}
 };
+use sha2::{Digest, Sha256};
+use::std::io;
 
 #[derive(Debug)]
 pub(crate) enum RegistrationError {
@@ -101,4 +103,24 @@ pub (crate) fn authenticate_user(conn: &rusqlite::Connection, email: &str, passw
         .map_err(|error| format!("Password verification failed: {error}"))?;
 
     Ok(valid.then_some(user_id))
+}
+
+pub (crate) const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24; // 1 day
+
+pub (crate) fn session_token_hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()).as_slice())
+}
+
+pub (crate) fn create_session(conn: &rusqlite::Connection, user_id: i64) -> io::Result<String> {
+    let mut random = [0u8; 32];
+    getrandom::fill(&mut random)
+        .map_err(|error| io::Error::other(error.to_string()))?;
+
+    let token = hex::encode(random);
+    let expires_at = chrono::Utc::now().timestamp() + SESSION_TTL_SECONDS;
+
+    crate::db::insert_session(conn, &session_token_hash(&token), user_id, expires_at)
+        .map_err(io::Error::other)?;
+
+    Ok(token)
 }

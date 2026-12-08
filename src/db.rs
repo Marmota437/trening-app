@@ -53,3 +53,11 @@ pub (crate) fn get_user_credetials(conn: &Connection, email: &str) -> Result<Opt
         |row| Ok((row.get(0)?, row.get(1)?)),
     ).optional()
 }
+
+pub (crate) fn insert_session(conn: &Connection, token_hash: &str, user_id: i64, expires_at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![token_hash, user_id, expires_at],
+    )?;
+    Ok(())
+}

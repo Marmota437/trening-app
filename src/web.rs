@@ -53,20 +53,33 @@ pub(crate) fn serve() -> io::Result<()> {
                 (&Method::Post, "/api/register") => 201,
                 _ => 200,
             };
-            let result = route(&mut request, &mut pending, &mut next_id, &conn);
-            let (status, body) = match result {
-                Ok(value) => (success_status, value),
+            let is_login = request.method() == &Method::Post && request.url() == "/api/login";
+            let result = if is_login {
+                login(&mut request, &conn).map(|(body, cookie)| (body, Some(cookie)))
+            } else {
+                route(&mut request, &mut pending, &mut next_id, &conn).map(|body| (body, None))
+            };
+            let (status, body, cookie) = match result {
+                Ok((value,cookie)) => (success_status, value,cookie),
                 Err(error) => {
                     let status = match error.kind() {
                         io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => 400,
                         io::ErrorKind::NotFound => 404,
                         io::ErrorKind::AlreadyExists => 409,
+                        io::ErrorKind::PermissionDenied => 401,
                         _ => 500,
                     };
-                    (status, json!({"error": error.to_string()}))
+                    let body = json!({"error": error.to_string()});
+                    (status, body, None)
                 }
             };
-            respond(status, "application/json", body.to_string())
+
+            let response = respond(status, "application/json", body.to_string());
+            match cookie {
+                Some(header) => response.with_header(header),
+                None => response,
+            }
+
         };
         if let Err(error) = request.respond(response) {
             eprintln!("Response failed: {error}");
@@ -261,25 +274,41 @@ fn route(
                 })?;
             Ok(json!({"id": id}))
         }
-        (&Method::Post, "/api/login") => {
-            #[derive(Deserialize)]
-            struct LoginRequest {
-                email: String,
-                password: String,
-            }
-            let data: LoginRequest = read_json(request)?;
-            let user_id = crate::auth::authenticate_user(conn, &data.email, &data.password)
-                .map_err(|error| {
-                    eprintln!("Authentication failed: {error}");
-                    io::Error::other("Could not authenticate user")
-                })?;
-            match user_id {
-                Some(id) => Ok(json!({"id": id})),
-                None => Err(io::Error::new(io::ErrorKind::NotFound, "Invalid email or password")),
-            }
-        }
         _ => Err(io::Error::new(io::ErrorKind::NotFound, "Route not found")),
     }
+}
+
+fn login(request: &mut Request, conn: &rusqlite::Connection) -> io::Result<(Value, Header)> {
+    #[derive(Deserialize)]
+    struct LoginRequest {
+        email: String,
+        password: String,
+    }
+
+    let data: LoginRequest = read_json(request)?;
+
+    let user_id = crate::auth::authenticate_user(conn, &data.email, &data.password)
+        .map_err(|error| {
+            eprintln!("Authentication failed: {error}");
+            io::Error::other("Could not authenticate user")
+        })?;
+
+    let Some(id) = user_id else {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid email or password",
+        ));
+    };
+
+    let token = crate::auth::create_session(conn, id)?;
+    let value = format!(
+        "session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={}",
+        crate::auth::SESSION_TTL_SECONDS,
+    );
+    let cookie = Header::from_bytes("Set-Cookie", value.as_bytes())
+        .map_err(|_| io::Error::other("Could not build session cookie"))?;
+
+    Ok((json!({ "id": id }), cookie))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(request: &mut Request) -> io::Result<T> {
