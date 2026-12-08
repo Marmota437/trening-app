@@ -23,6 +23,13 @@ impl Draft {
 }
 
 pub(crate) fn serve() -> io::Result<()> {
+    let conn = rusqlite::Connection::open("trening.sqlite3")
+        .map_err(io::Error::other)?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(io::Error::other)?;
+
+    crate::db::create_tables(&conn).map_err(io::Error::other)?;
+
     let port = std::env::var("WORKOUT_PORT").unwrap_or_else(|_| "3000".into());
     let port: u16 = port.parse().map_err(|_| invalid("Invalid WORKOUT_PORT"))?;
     let server = Server::http(("127.0.0.1", port)).map_err(io::Error::other)?;
@@ -41,7 +48,7 @@ pub(crate) fn serve() -> io::Result<()> {
                 include_str!("planner.html").into(),
             )
         } else {
-            let result = route(&mut request, &mut pending, &mut next_id);
+            let result = route(&mut request, &mut pending, &mut next_id, &conn);
             let (status, body) = match result {
                 Ok(value) => (200, value),
                 Err(error) => {
@@ -72,6 +79,7 @@ fn route(
     request: &mut Request,
     pending: &mut Option<Draft>,
     next_id: &mut u64,
+    conn: &rusqlite::Connection,
 ) -> io::Result<Value> {
     match (request.method(), request.url()) {
         (&Method::Get, "/api/exercise-gifs") => Ok(serde_json::from_str(include_str!(
