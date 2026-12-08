@@ -1,5 +1,6 @@
 use crate::{
     USERS_FILE, WORKOUT_PLAN_FILE, create_demo_profiles,
+    auth::{RegistrationError, register_user},
     plan_request::{PlanEditor, PlanRequest, available_splits},
     storage,
     workout_plan::{PlannedDay, WorkoutPlan},
@@ -48,13 +49,18 @@ pub(crate) fn serve() -> io::Result<()> {
                 include_str!("planner.html").into(),
             )
         } else {
+            let success_status = match (request.method(), request.url()) {
+                (&Method::Post, "/api/register") => 201,
+                _ => 200,
+            };
             let result = route(&mut request, &mut pending, &mut next_id, &conn);
             let (status, body) = match result {
-                Ok(value) => (200, value),
+                Ok(value) => (success_status, value),
                 Err(error) => {
                     let status = match error.kind() {
                         io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => 400,
                         io::ErrorKind::NotFound => 404,
+                        io::ErrorKind::AlreadyExists => 409,
                         _ => 500,
                     };
                     (status, json!({"error": error.to_string()}))
@@ -229,6 +235,49 @@ fn route(
             *pending = None;
             Ok(json!({"message": format!("Saved workout plan for {}.", user.name())}))
         }
+        (&Method::Post, "/api/register") => {
+            #[derive(Deserialize)]
+            struct RegisterRequest {
+                name: String,
+                email: String,
+                password: String,
+            }
+
+            let data: RegisterRequest = read_json(request)?;
+            let id = register_user(conn, &data.name, &data.email, &data.password)
+                .map_err(|error| match error {
+                    RegistrationError::ValidationError(message) => invalid(&message),
+                    RegistrationError::EmailAlreadyExists => {
+                        io::Error::new(io::ErrorKind::AlreadyExists, "Email already registered")
+                    }
+                    RegistrationError::HashingError(error) => {
+                        eprintln!("Password hashing failed: {error}");
+                        io::Error::other("Could not register user")
+                    }
+                    RegistrationError::DatabaseError(error) => {
+                        eprintln!("Could not insert user: {error}");
+                        io::Error::other("Could not register user")
+                    }
+                })?;
+            Ok(json!({"id": id}))
+        }
+        (&Method::Post, "/api/login") => {
+            #[derive(Deserialize)]
+            struct LoginRequest {
+                email: String,
+                password: String,
+            }
+            let data: LoginRequest = read_json(request)?;
+            let user_id = crate::auth::authenticate_user(conn, &data.email, &data.password)
+                .map_err(|error| {
+                    eprintln!("Authentication failed: {error}");
+                    io::Error::other("Could not authenticate user")
+                })?;
+            match user_id {
+                Some(id) => Ok(json!({"id": id})),
+                None => Err(io::Error::new(io::ErrorKind::NotFound, "Invalid email or password")),
+            }
+        }
         _ => Err(io::Error::new(io::ErrorKind::NotFound, "Route not found")),
     }
 }
@@ -245,7 +294,7 @@ fn read_json<T: serde::de::DeserializeOwned>(request: &mut Request) -> io::Resul
     if body.len() as u64 > LIMIT {
         return Err(invalid("Request is too large"));
     }
-    Ok(serde_json::from_slice(&body)?)
+    serde_json::from_slice(&body).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 fn invalid(message: &str) -> io::Error {

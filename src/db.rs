@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, Result, params, OptionalExtension};
 
 pub (crate) fn create_tables(conn: &Connection) -> Result<()> {
 
@@ -27,27 +27,29 @@ pub (crate) fn create_tables(conn: &Connection) -> Result<()> {
         )",
         (), // empty list of parameters.
     )?;
-    // let me = Person {
-    //     id: 0,
-    //     name: "Steven".to_string(),
-    //     data: None,
-    // };
-    // conn.execute(
-    //     "INSERT INTO person (name, data) VALUES (?1, ?2)",
-    //     (&me.name, &me.data),
-    // )?;
-
-    // let mut stmt = conn.prepare("SELECT id, name, data FROM person")?;
-    // let person_iter = stmt.query_map([], |row| {
-    //     Ok(Person {
-    //         id: row.get(0)?,
-    //         name: row.get(1)?,
-    //         data: row.get(2)?,
-    //     })
-    // })?;
-
-    // for person in person_iter {
-    //     println!("Found person {:?}", person?);
-    // }
     Ok(())
+}
+
+pub (crate) fn insert_user(conn: &Connection, name: &str, email: &str, pass_hash: &str) -> Result<(i64)> {
+    conn.query_row(
+        "INSERT INTO users (name, email, pass_hash) VALUES (?1, ?2, ?3) RETURNING id",
+        params![name, email, pass_hash],
+    |row| row.get(0),
+    )
+}
+
+pub (crate) fn get_password_hash(conn: &Connection, email: &str) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT pass_hash FROM users WHERE email = ?1",
+        params![email],
+        |row| row.get(0),
+    ).optional()
+}
+
+pub (crate) fn get_user_credetials(conn: &Connection, email: &str) -> Result<Option<(i64, String)>> {
+    conn.query_row(
+        "SELECT id, pass_hash FROM users WHERE email = ?1",
+        params![email],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()
 }
