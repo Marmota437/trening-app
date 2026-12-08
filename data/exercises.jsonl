@@ -351,7 +351,7 @@
 {"id":"Single_Dumbbell_Raise","name":"Single Dumbbell Raise","equipment":"Dumbbells","muscles":["shoulders"],"level":"beginner","bench":false}
 {"id":"Single_Leg_Glute_Bridge","name":"Single Leg Glute Bridge","equipment":"Bodyweight","muscles":["glutes"],"level":"beginner","bench":false}
 {"id":"Sit-Up","name":"Sit-Up","equipment":"Bodyweight","muscles":["abdominals"],"level":"beginner","bench":false}
-{"id":"Smith_Incline_Shoulder_Raise","name":"Smith Incline Shoulder Raise","equipment":"Barbell","muscles":["shoulders"],"level":"beginner","bench":true}
+{"id":"Smith_Incline_Shoulder_Raise","name":"Smith Incline Shoulder Raise","equipment":"Machines","muscles":["shoulders"],"level":"beginner","bench":true}
 {"id":"Smith_Machine_Behind_the_Back_Shrug","name":"Smith Machine Behind the Back Shrug","equipment":"Machines","muscles":["traps"],"level":"beginner","bench":false}
 {"id":"Smith_Machine_Bench_Press","name":"Smith Machine Bench Press","equipment":"Machines","muscles":["chest"],"level":"beginner","bench":true}
 {"id":"Smith_Machine_Bent_Over_Row","name":"Smith Machine Bent Over Row","equipment":"Machines","muscles":["middle back"],"level":"beginner","bench":false}
