@@ -4,3 +4,4 @@ entries.json
 /users.json.tmp
 /meal_plans.json
 /workout_plans.json
+.env
