@@ -62,7 +62,16 @@ pub(crate) fn load_from_file_workout(file_path: &str) -> io::Result<Vec<Workout>
 }
 
 pub(crate) fn load_from_file_workout_plan(file_path: &str) -> io::Result<Vec<WorkoutPlan>> {
-    load_plans(file_path)
+    let mut plans: Vec<WorkoutPlan> = load_plans(file_path)?;
+    let mut seen = std::collections::HashSet::new();
+    plans.reverse();
+    plans.retain(|plan| {
+        plan.editor
+            .as_ref()
+            .is_none_or(|editor| seen.insert(editor.id))
+    });
+    plans.reverse();
+    Ok(plans)
 }
 
 pub(crate) fn load_meal_plans(file_path: &str) -> io::Result<Vec<MealPlan>> {

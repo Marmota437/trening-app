@@ -1,4 +1,6 @@
 mod ai;
+mod exercise_catalog;
+mod gemini;
 mod meal_plan;
 mod plan_request;
 mod storage;
