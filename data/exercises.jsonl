@@ -116,8 +116,8 @@
 {"id":"Decline_Dumbbell_Flyes","name":"Decline Dumbbell Flyes","equipment":"Dumbbells","muscles":["chest"],"level":"beginner","bench":true}
 {"id":"Decline_Dumbbell_Triceps_Extension","name":"Decline Dumbbell Triceps Extension","equipment":"Dumbbells","muscles":["triceps"],"level":"beginner","bench":true}
 {"id":"Decline_EZ_Bar_Triceps_Extension","name":"Decline EZ Bar Triceps Extension","equipment":"Barbell","muscles":["triceps"],"level":"beginner","bench":true}
-{"id":"Decline_Oblique_Crunch","name":"Decline Oblique Crunch","equipment":"Bodyweight","muscles":["abdominals"],"level":"beginner","bench":false}
-{"id":"Decline_Reverse_Crunch","name":"Decline Reverse Crunch","equipment":"Bodyweight","muscles":["abdominals"],"level":"beginner","bench":false}
+{"id":"Decline_Oblique_Crunch","name":"Decline Oblique Crunch","equipment":"Bodyweight","muscles":["abdominals"],"level":"beginner","bench":true}
+{"id":"Decline_Reverse_Crunch","name":"Decline Reverse Crunch","equipment":"Bodyweight","muscles":["abdominals"],"level":"beginner","bench":true}
 {"id":"Decline_Smith_Press","name":"Decline Smith Press","equipment":"Machines","muscles":["chest"],"level":"beginner","bench":false}
 {"id":"Dip_Machine","name":"Dip Machine","equipment":"Machines","muscles":["triceps"],"level":"beginner","bench":false}
 {"id":"Dips_-_Triceps_Version","name":"Dips - Triceps Version","equipment":"Bodyweight","muscles":["triceps"],"level":"beginner","bench":false}
