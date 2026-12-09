@@ -26,11 +26,6 @@ article { border-top: 1px solid #36473e; }
 ul { padding-left: 1.2rem; }
 li { margin-block: .4rem; }
 .replace { margin-left: .5rem; padding: .3rem .6rem; font-size: .85rem; }
-.exercise-video { display: inline-block; margin-left: .5rem; color: #b7eea2; font-size: .85rem; }
-.exercise-demo summary { cursor: pointer; }
-.exercise-demo img { display: block; max-width: 100%; height: auto; margin-block: .5rem; }
-.technique-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; margin-block: .5rem; }
-.technique-photos img { width: 100%; margin: 0; }
 #save { margin-top: .7rem; }
 #status { color: #c4d6ca; }
 @media (max-width: 45rem) { .layout { grid-template-columns: 1fr; } }
@@ -92,13 +87,6 @@ const save = byId("save");
 const status = byId("status");
 let draftId;
 let busy = false;
-let exerciseGifs = {};
-const techniqueDemos = {
-  "Plank": "https://media.shareplan.fit/en/exercises/forearm-plank/",
-  "Dips_-_Triceps_Version": "https://fitrang.com/exercise/triceps-dip",
-  "One-Arm_Dumbbell_Row": "https://www.ffocus.me/exercise/one-arm-dumbbell-row"
-};
-const catalogPhotoBase = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/1932bd844ae839ec2d9bcdc95be43f49636ee0d4/exercises/";
 
 async function api(url, data) {
   const options = data === undefined ? undefined : {
@@ -111,8 +99,6 @@ async function api(url, data) {
   if (!response.ok) throw new Error(result.error);
   return result;
 }
-
-const gifIndex = api("/api/exercise-gifs").then(index => { exerciseGifs = index; }).catch(() => {});
 
 async function updateSplits() {
   const days = range.value;
@@ -156,7 +142,6 @@ function renderHistory(changes) {
 }
 
 async function showDraft(result) {
-  await gifIndex;
   draftId = result.id;
   byId("preview").replaceChildren(...result.days.map(renderDay));
   renderHistory(result.changes);
@@ -209,79 +194,6 @@ form.addEventListener("submit", async event => {
   }
 });
 
-function techniqueVideo(exercise) {
-    const video = document.createElement("a");
-    const demo = techniqueDemos[exercise.exercise_id];
-    const videoUrl = new URL("https://www.youtube.com/results");
-    videoUrl.searchParams.set("search_query", exercise.name + " exercise technique demonstration");
-    video.href = demo ?? videoUrl.href;
-    video.className = "exercise-video";
-    video.target = "_blank";
-    video.rel = "noopener noreferrer";
-    video.textContent = demo ? "Open technique demo" : "Find technique videos";
-    video.setAttribute("aria-label", video.textContent + " for " + exercise.name);
-    return video;
-}
-
-function catalogPhotoDemo(exercise) {
-  const details = document.createElement("details");
-  details.className = "exercise-demo";
-  const summary = document.createElement("summary");
-  summary.textContent = "Show technique photos";
-  details.append(summary, techniqueVideo(exercise));
-  details.addEventListener("toggle", () => {
-    if (!details.open) return;
-    const photos = document.createElement("div");
-    photos.className = "technique-photos";
-    for (const frame of [0, 1]) {
-      const image = document.createElement("img");
-      image.alt = exercise.name + " — reference photo " + (frame + 1);
-      image.referrerPolicy = "no-referrer";
-      image.addEventListener("error", () => image.remove(), {once: true});
-      image.src = catalogPhotoBase + encodeURIComponent(exercise.exercise_id) + "/" + frame + ".jpg";
-      photos.append(image);
-    }
-    const credit = document.createElement("a");
-    credit.href = "https://github.com/yuhonas/free-exercise-db";
-    credit.target = "_blank";
-    credit.rel = "noopener noreferrer";
-    credit.textContent = "Free Exercise DB";
-    details.append(photos, credit);
-  }, {once: true});
-  return details;
-}
-
-function exerciseDemo(exercise) {
-  if (!exercise.exercise_id) return techniqueVideo(exercise);
-  const gif = exerciseGifs[exercise.exercise_id];
-  if (!gif) return catalogPhotoDemo(exercise);
-
-  const details = document.createElement("details");
-  details.className = "exercise-demo";
-  const summary = document.createElement("summary");
-  summary.textContent = "Show technique GIF";
-  details.append(summary);
-  details.addEventListener("toggle", () => {
-    if (!details.open) return;
-    const image = document.createElement("img");
-    image.alt = "Technique demonstration for " + exercise.name;
-    image.referrerPolicy = "no-referrer";
-    image.addEventListener("error", () => {
-      const fallback = catalogPhotoDemo(exercise);
-      details.replaceWith(fallback);
-      fallback.open = true;
-    }, {once: true});
-    const credit = document.createElement("a");
-    credit.href = "https://oss.exercisedb.dev/docs";
-    credit.target = "_blank";
-    credit.rel = "noopener noreferrer";
-    credit.textContent = "ExerciseDB by AscendAPI";
-    details.append(image, credit);
-    image.src = gif;
-  }, {once: true});
-  return details;
-}
-
 function renderDay(day, dayIndex) {
   const article = document.createElement("article");
   const heading = document.createElement("h3");
@@ -291,7 +203,6 @@ function renderDay(day, dayIndex) {
     const item = document.createElement("li");
     const reps = exercise.min_reps === exercise.max_reps ? exercise.min_reps : exercise.min_reps + "–" + exercise.max_reps;
     item.textContent = exercise.name + " — " + exercise.sets + " × " + reps;
-    item.append(exerciseDemo(exercise));
     const slot = {draft_id: draftId, day_index: dayIndex, exercise_index: exerciseIndex};
     async function applyReplacement(exerciseId) {
       if (busy) return;

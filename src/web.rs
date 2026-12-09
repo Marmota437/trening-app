@@ -74,9 +74,6 @@ fn route(
     next_id: &mut u64,
 ) -> io::Result<Value> {
     match (request.method(), request.url()) {
-        (&Method::Get, "/api/exercise-gifs") => Ok(serde_json::from_str(include_str!(
-            "../data/exercise-gifs.json"
-        ))?),
         (&Method::Get, "/api/users") => {
             let users = storage::load_users(USERS_FILE)?;
             Ok(json!(

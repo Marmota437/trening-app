@@ -9,7 +9,6 @@ A Rust prototype for creating, reviewing, and saving AI-assisted workout plans.
 - Generate a 1–7 day workout plan based on experience, goals, available equipment, session length, and the number of exercises per session.
 - Choose a workout split or let the AI pick one. The app validates exercise selections against its catalog and checks for duplicates.
 - Review a draft, replace individual exercises manually or with AI, and save it to a local profile. Saved plans can be reopened and retain their exercise change history.
-- View exercise technique GIFs where available, with catalog photos and tutorial links as alternatives.
 - View sample profiles, workout history, and a one-day meal plan with nutrition totals through the CLI.
 
 ## Run locally
@@ -64,5 +63,4 @@ Profiles, workout history, saved plans, and the sample meal plan are stored in l
 
 The application code and documentation are licensed under the [MIT License](LICENSE).
 
-- Exercise catalog data and technique photos come from Free Exercise DB under The Unlicense. [Free Exercise DB](https://github.com/yuhonas/free-exercise-db) · [The Unlicense](https://github.com/yuhonas/free-exercise-db/blob/main/LICENSE.md)
-- Hosted GIFs are provided by ExerciseDB V1 by AscendAPI. Its free dataset is restricted to non-commercial use and requires attribution. [ExerciseDB terms and attribution](https://oss.exercisedb.dev/docs)
+- Exercise catalog data comes from Free Exercise DB under The Unlicense. [Free Exercise DB](https://github.com/yuhonas/free-exercise-db) · [The Unlicense](https://github.com/yuhonas/free-exercise-db/blob/main/LICENSE.md)
