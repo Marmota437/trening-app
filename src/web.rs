@@ -326,3 +326,11 @@ fn read_json<T: serde::de::DeserializeOwned>(request: &mut Request) -> io::Resul
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
+
+fn session_token(request: &Request) -> Option<&str>{
+    let cookie = request.headers().iter().find(|header| header.field.equiv("Cookie"))?.value.as_str();
+    cookie.split(';').find_map(|part| {
+        let (name,value) = part.trim().split_once('=')?;
+        (name == "session").then_some(value)
+    })
+}
