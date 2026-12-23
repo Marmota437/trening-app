@@ -61,3 +61,17 @@ pub (crate) fn insert_session(conn: &Connection, token_hash: &str, user_id: i64,
     )?;
     Ok(())
 }
+
+pub(crate) fn get_user_by_id(conn: &Connection, id: i64) -> Result<Option<(String, String)>> {
+    conn.query_row(
+        "SELECT name, email FROM users WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+}
+
+pub(crate) fn get_session_user_id(conn: &Connection, token_hash: &str) -> Result<Option<i64>>
+{
+    conn.query_row("SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > ?2", params![token_hash,chrono::Utc::now().timestamp()],|row| row.get(0)).optional()
+}

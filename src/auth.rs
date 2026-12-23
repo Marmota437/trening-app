@@ -124,3 +124,7 @@ pub (crate) fn create_session(conn: &rusqlite::Connection, user_id: i64) -> io::
 
     Ok(token)
 }
+pub(crate) fn validate_session(conn: &rusqlite::Connection,token: &str) -> rusqlite::Result<Option<i64>> {
+    let token_hash = session_token_hash(token);
+    crate::db::get_session_user_id(conn, &token_hash)
+}

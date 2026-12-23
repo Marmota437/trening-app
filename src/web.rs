@@ -101,6 +101,17 @@ fn route(
     conn: &rusqlite::Connection,
 ) -> io::Result<Value> {
     match (request.method(), request.url()) {
+        (&Method::Get, "/api/me") => {
+            let unauthorized = || io::Error::new(io::ErrorKind::PermissionDenied, "Unauthorized");
+            let token = session_token(request).ok_or_else(unauthorized)?;
+            let id = crate::auth::validate_session(conn, token)
+                .map_err(|_| io::Error::other("Could not validate session"))?
+                .ok_or_else(unauthorized)?;
+            let (name, email) = crate::db::get_user_by_id(conn, id)
+                .map_err(|_| io::Error::other("Could not load user"))?
+                .ok_or_else(unauthorized)?;
+            Ok(json!({ "id": id, "name": name, "email": email }))
+        }
         (&Method::Get, "/api/users") => {
             let users = storage::load_users(USERS_FILE)?;
             Ok(json!(
