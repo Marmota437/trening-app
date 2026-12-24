@@ -1,8 +1,9 @@
+use ::std::io;
 use argon2::{
-    Argon2, password_hash::{self, PasswordHasher, PasswordVerifier, phc::PasswordHash}
+    Argon2,
+    password_hash::{self, PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use sha2::{Digest, Sha256};
-use::std::io;
 
 #[derive(Debug)]
 pub(crate) enum RegistrationError {
@@ -12,7 +13,7 @@ pub(crate) enum RegistrationError {
     DatabaseError(rusqlite::Error),
 }
 
-pub (crate) fn password_rules(password: &str) -> Result<(), String> {
+pub(crate) fn password_rules(password: &str) -> Result<(), String> {
     if password.len() < 8 {
         return Err("Password must be at least 8 characters long".to_string());
     }
@@ -28,13 +29,16 @@ pub (crate) fn password_rules(password: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub (crate) fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
+pub(crate) fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
     let argon2 = Argon2::default();
     let password_hash = argon2.hash_password(password.as_bytes())?.to_string();
     Ok(password_hash)
 }
 
-pub (crate) fn verify_password(password: &str, password_hash: &str) -> Result<bool, argon2::password_hash::Error> {
+pub(crate) fn verify_password(
+    password: &str,
+    password_hash: &str,
+) -> Result<bool, argon2::password_hash::Error> {
     let parsed_hash = PasswordHash::new(password_hash)?;
     let argon2 = Argon2::default();
     match argon2.verify_password(password.as_bytes(), &parsed_hash) {
@@ -44,7 +48,7 @@ pub (crate) fn verify_password(password: &str, password_hash: &str) -> Result<bo
     }
 }
 
-pub (crate) fn validate_email(email: &str) -> Result<(), String> {
+pub(crate) fn validate_email(email: &str) -> Result<(), String> {
     let email_regex = regex::Regex::new(r"^[^@\s]+@[^@\s]+\.[^@\s]+$").unwrap();
     if email_regex.is_match(email) {
         Ok(())
@@ -53,7 +57,7 @@ pub (crate) fn validate_email(email: &str) -> Result<(), String> {
     }
 }
 
-pub (crate) fn validate_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Name cannot be empty".to_string());
     }
@@ -63,18 +67,23 @@ pub (crate) fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub (crate) fn validate_password(password: &str) -> Result<(), String> {
+pub(crate) fn validate_password(password: &str) -> Result<(), String> {
     password_rules(password)
 }
 
-pub (crate) fn validate_user_input(name: &str, email: &str, password: &str) -> Result<(), String> {
+pub(crate) fn validate_user_input(name: &str, email: &str, password: &str) -> Result<(), String> {
     validate_name(name)?;
     validate_email(email)?;
     validate_password(password)?;
     Ok(())
 }
 
-pub (crate) fn register_user(conn: &rusqlite::Connection, name: &str, email: &str, password: &str) -> Result<i64, RegistrationError> {
+pub(crate) fn register_user(
+    conn: &rusqlite::Connection,
+    name: &str,
+    email: &str,
+    password: &str,
+) -> Result<i64, RegistrationError> {
     let email = email.trim().to_lowercase();
     validate_user_input(name, &email, password).map_err(RegistrationError::ValidationError)?;
 
@@ -90,7 +99,11 @@ pub (crate) fn register_user(conn: &rusqlite::Connection, name: &str, email: &st
     })
 }
 
-pub (crate) fn authenticate_user(conn: &rusqlite::Connection, email: &str, password: &str) -> Result<Option<i64>, String> {
+pub(crate) fn authenticate_user(
+    conn: &rusqlite::Connection,
+    email: &str,
+    password: &str,
+) -> Result<Option<i64>, String> {
     let email = email.trim().to_lowercase();
     let credentials = crate::db::get_user_credetials(conn, &email)
         .map_err(|error| format!("Database error: {error}"))?;
@@ -105,16 +118,15 @@ pub (crate) fn authenticate_user(conn: &rusqlite::Connection, email: &str, passw
     Ok(valid.then_some(user_id))
 }
 
-pub (crate) const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24; // 1 day
+pub(crate) const SESSION_TTL_SECONDS: i64 = 60 * 60 * 24; // 1 day
 
-pub (crate) fn session_token_hash(token: &str) -> String {
+pub(crate) fn session_token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()).as_slice())
 }
 
-pub (crate) fn create_session(conn: &rusqlite::Connection, user_id: i64) -> io::Result<String> {
+pub(crate) fn create_session(conn: &rusqlite::Connection, user_id: i64) -> io::Result<String> {
     let mut random = [0u8; 32];
-    getrandom::fill(&mut random)
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
 
     let token = hex::encode(random);
     let expires_at = chrono::Utc::now().timestamp() + SESSION_TTL_SECONDS;
@@ -124,7 +136,15 @@ pub (crate) fn create_session(conn: &rusqlite::Connection, user_id: i64) -> io::
 
     Ok(token)
 }
-pub(crate) fn validate_session(conn: &rusqlite::Connection,token: &str) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn validate_session(
+    conn: &rusqlite::Connection,
+    token: &str,
+) -> rusqlite::Result<Option<i64>> {
     let token_hash = session_token_hash(token);
     crate::db::get_session_user_id(conn, &token_hash)
+}
+
+pub(crate) fn invalidate_session(conn: &rusqlite::Connection, token: &str) -> rusqlite::Result<()> {
+    let token_hash = session_token_hash(token);
+    crate::db::delete_session(conn, &token_hash)
 }

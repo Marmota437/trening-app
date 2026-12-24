@@ -1,6 +1,7 @@
 use crate::{
-    USERS_FILE, WORKOUT_PLAN_FILE, create_demo_profiles,
+    USERS_FILE, WORKOUT_PLAN_FILE,
     auth::{RegistrationError, register_user},
+    create_demo_profiles,
     plan_request::{PlanEditor, PlanRequest, available_splits},
     storage,
     workout_plan::{PlannedDay, WorkoutPlan},
@@ -24,8 +25,7 @@ impl Draft {
 }
 
 pub(crate) fn serve() -> io::Result<()> {
-    let conn = rusqlite::Connection::open("trening.sqlite3")
-        .map_err(io::Error::other)?;
+    let conn = rusqlite::Connection::open("trening.sqlite3").map_err(io::Error::other)?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .map_err(io::Error::other)?;
 
@@ -53,14 +53,19 @@ pub(crate) fn serve() -> io::Result<()> {
                 (&Method::Post, "/api/register") => 201,
                 _ => 200,
             };
-            let is_login = request.method() == &Method::Post && request.url() == "/api/login";
-            let result = if is_login {
-                login(&mut request, &conn).map(|(body, cookie)| (body, Some(cookie)))
-            } else {
-                route(&mut request, &mut pending, &mut next_id, &conn).map(|body| (body, None))
+            let result = match (request.method(), request.url()) {
+                (&Method::Post, "/api/login") => {
+                    login(&mut request, &conn).map(|(body, cookie)| (body, Some(cookie)))
+                }
+                (&Method::Post, "/api/logout") => {
+                    logout(&request, &conn).map(|(body, cookie)| (body, Some(cookie)))
+                }
+                _ => {
+                    route(&mut request, &mut pending, &mut next_id, &conn).map(|body| (body, None))
+                }
             };
             let (status, body, cookie) = match result {
-                Ok((value,cookie)) => (success_status, value,cookie),
+                Ok((value, cookie)) => (success_status, value, cookie),
                 Err(error) => {
                     let status = match error.kind() {
                         io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => 400,
@@ -79,7 +84,6 @@ pub(crate) fn serve() -> io::Result<()> {
                 Some(header) => response.with_header(header),
                 None => response,
             }
-
         };
         if let Err(error) = request.respond(response) {
             eprintln!("Response failed: {error}");
@@ -265,19 +269,21 @@ fn route(
             }
 
             let data: RegisterRequest = read_json(request)?;
-            let id = register_user(conn, &data.name, &data.email, &data.password)
-                .map_err(|error| match error {
-                    RegistrationError::ValidationError(message) => invalid(&message),
-                    RegistrationError::EmailAlreadyExists => {
-                        io::Error::new(io::ErrorKind::AlreadyExists, "Email already registered")
-                    }
-                    RegistrationError::HashingError(error) => {
-                        eprintln!("Password hashing failed: {error}");
-                        io::Error::other("Could not register user")
-                    }
-                    RegistrationError::DatabaseError(error) => {
-                        eprintln!("Could not insert user: {error}");
-                        io::Error::other("Could not register user")
+            let id =
+                register_user(conn, &data.name, &data.email, &data.password).map_err(|error| {
+                    match error {
+                        RegistrationError::ValidationError(message) => invalid(&message),
+                        RegistrationError::EmailAlreadyExists => {
+                            io::Error::new(io::ErrorKind::AlreadyExists, "Email already registered")
+                        }
+                        RegistrationError::HashingError(error) => {
+                            eprintln!("Password hashing failed: {error}");
+                            io::Error::other("Could not register user")
+                        }
+                        RegistrationError::DatabaseError(error) => {
+                            eprintln!("Could not insert user: {error}");
+                            io::Error::other("Could not register user")
+                        }
                     }
                 })?;
             Ok(json!({"id": id}))
@@ -295,8 +301,8 @@ fn login(request: &mut Request, conn: &rusqlite::Connection) -> io::Result<(Valu
 
     let data: LoginRequest = read_json(request)?;
 
-    let user_id = crate::auth::authenticate_user(conn, &data.email, &data.password)
-        .map_err(|error| {
+    let user_id =
+        crate::auth::authenticate_user(conn, &data.email, &data.password).map_err(|error| {
             eprintln!("Authentication failed: {error}");
             io::Error::other("Could not authenticate user")
         })?;
@@ -319,6 +325,20 @@ fn login(request: &mut Request, conn: &rusqlite::Connection) -> io::Result<(Valu
     Ok((json!({ "id": id }), cookie))
 }
 
+fn logout(request: &Request, conn: &rusqlite::Connection) -> io::Result<(Value, Header)> {
+    if let Some(token) = session_token(request) {
+        crate::auth::invalidate_session(conn, token).map_err(io::Error::other)?;
+    }
+
+    let cookie = Header::from_bytes(
+        "Set-Cookie",
+        "session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+    )
+    .map_err(|_| io::Error::other("Could not clear session cookie"))?;
+
+    Ok((json!({"message": "Logged out"}), cookie))
+}
+
 fn read_json<T: serde::de::DeserializeOwned>(request: &mut Request) -> io::Result<T> {
     const LIMIT: u64 = 8192;
     if !request.headers().iter().any(|header| {
@@ -338,10 +358,15 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn session_token(request: &Request) -> Option<&str>{
-    let cookie = request.headers().iter().find(|header| header.field.equiv("Cookie"))?.value.as_str();
+fn session_token(request: &Request) -> Option<&str> {
+    let cookie = request
+        .headers()
+        .iter()
+        .find(|header| header.field.equiv("Cookie"))?
+        .value
+        .as_str();
     cookie.split(';').find_map(|part| {
-        let (name,value) = part.trim().split_once('=')?;
+        let (name, value) = part.trim().split_once('=')?;
         (name == "session").then_some(value)
     })
 }
