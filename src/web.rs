@@ -6,6 +6,7 @@ use crate::{
     storage,
     workout_plan::{PlannedDay, WorkoutPlan},
 };
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{self, Read};
@@ -107,10 +108,7 @@ fn route(
     match (request.method(), request.url()) {
         (&Method::Get, "/api/me") => {
             let unauthorized = || io::Error::new(io::ErrorKind::PermissionDenied, "Unauthorized");
-            let token = session_token(request).ok_or_else(unauthorized)?;
-            let id = crate::auth::validate_session(conn, token)
-                .map_err(|_| io::Error::other("Could not validate session"))?
-                .ok_or_else(unauthorized)?;
+            let id = (request, conn)?;
             let (name, email) = crate::db::get_user_by_id(conn, id)
                 .map_err(|_| io::Error::other("Could not load user"))?
                 .ok_or_else(unauthorized)?;
@@ -369,4 +367,15 @@ fn session_token(request: &Request) -> Option<&str> {
         let (name, value) = part.trim().split_once('=')?;
         (name == "session").then_some(value)
     })
+}
+
+fn require_user_id(request: &Request, conn: &rusqlite::Connection) -> io::Result<i64> {
+    let unauthorized = || io::Error::new(io::ErrorKind::PermissionDenied, "Unauthorized");
+
+    let token = session_token(request).ok_or_else(unauthorized)?;
+
+    let id = crate::auth::validate_session(conn, token)
+        .map_err(|_| io::Error::other("Could not validate session"))?
+        .ok_or_else(unauthorized)?;
+    Ok(id)
 }
