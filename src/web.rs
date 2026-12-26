@@ -108,7 +108,7 @@ fn route(
     match (request.method(), request.url()) {
         (&Method::Get, "/api/me") => {
             let unauthorized = || io::Error::new(io::ErrorKind::PermissionDenied, "Unauthorized");
-            let id = (request, conn)?;
+            let id = require_user_id(request, conn)?;
             let (name, email) = crate::db::get_user_by_id(conn, id)
                 .map_err(|_| io::Error::other("Could not load user"))?
                 .ok_or_else(unauthorized)?;
