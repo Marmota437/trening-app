@@ -26,6 +26,7 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS workout_plans (
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
             plan_json TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,

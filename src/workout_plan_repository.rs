@@ -1,8 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 
-use crate::user;
-
 #[derive(Serialize)]
 pub(crate) struct PlanSummary {
     pub id: i64,
@@ -26,8 +24,8 @@ pub(crate) fn insert_plan(
     plan_json: &str,
 ) -> Result<i64> {
     conn.query_row(
-        "INSERT INTO workout_plans (user_id, name, plan_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4) RETURNING id",
-        params![user_id, name, plan_json, chrono::Utc::now().timestamp()],
+        "INSERT INTO workout_plans (user_id, name, plan_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+        params![user_id, name, plan_json, chrono::Utc::now().timestamp(), chrono::Utc::now().timestamp()],
        |row| row.get(0)
     )
 }
@@ -81,5 +79,28 @@ pub(crate) fn update_plan(
     name: &str,
     plan_json: &str,
 ) -> Result<bool> {
-    todo!()
+    let affected_rows = conn.execute(
+        "UPDATE workout_plans
+            SET name = ?1,
+            plan_json = ?2,
+            updated_at = ?3
+            WHERE id = ?4 AND user_id = ?5",
+        params![
+            name,
+            plan_json,
+            chrono::Utc::now().timestamp(),
+            plan_id,
+            user_id
+        ],
+    )?;
+    Ok(affected_rows > 0)
+}
+
+pub(crate) fn delete_plan(conn: &Connection, user_id: i64, plan_id: i64) -> Result<bool> {
+    let affected_rows = conn.execute(
+        "DELETE FROM workout_plans
+            WHERE id = ?1 AND user_id = ?2",
+        params![plan_id, user_id],
+    )?;
+    Ok(affected_rows > 0)
 }

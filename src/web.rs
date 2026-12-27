@@ -1,27 +1,30 @@
 use crate::{
     USERS_FILE, WORKOUT_PLAN_FILE,
-    auth::{RegistrationError, register_user},
+    auth::{RegistrationError, authenticate_user, register_user},
     create_demo_profiles,
     plan_request::{PlanEditor, PlanRequest, available_splits},
     storage,
     workout_plan::{PlannedDay, WorkoutPlan},
+    workout_plan_repository::{get_plan_by_id, get_user_plans, insert_plan, update_plan},
 };
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{self, Read};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 struct Draft {
     id: u64,
+    plan_id: Option<i64>,
+    name: String,
     days: Vec<PlannedDay>,
     editor: PlanEditor,
-    owner: Option<u32>,
 }
 
 impl Draft {
     fn preview(&self) -> Value {
-        json!({"id": self.id, "days": self.days, "changes": self.editor.changes, "owner": self.owner})
+        json!({"id": self.id, "plan_id": self.plan_id, "name": self.name, "days": self.days, "editor": self.editor})
     }
 }
 
@@ -42,6 +45,8 @@ pub(crate) fn serve() -> io::Result<()> {
     let mut pending = None;
     let mut next_id = 1;
 
+    let mut drafts: HashMap<i64, Draft> = HashMap::new();
+
     for mut request in server.incoming_requests() {
         let response = if request.method() == &Method::Get && request.url() == "/" {
             respond(
@@ -61,9 +66,8 @@ pub(crate) fn serve() -> io::Result<()> {
                 (&Method::Post, "/api/logout") => {
                     logout(&request, &conn).map(|(body, cookie)| (body, Some(cookie)))
                 }
-                _ => {
-                    route(&mut request, &mut pending, &mut next_id, &conn).map(|body| (body, None))
-                }
+                _ => route(&mut request, &mut pending, &mut next_id, &conn, &mut drafts)
+                    .map(|body| (body, None)),
             };
             let (status, body, cookie) = match result {
                 Ok((value, cookie)) => (success_status, value, cookie),
@@ -104,6 +108,7 @@ fn route(
     pending: &mut Option<Draft>,
     next_id: &mut u64,
     conn: &rusqlite::Connection,
+    drafts: &mut HashMap<i64, Draft>,
 ) -> io::Result<Value> {
     match (request.method(), request.url()) {
         (&Method::Get, "/api/me") => {
@@ -136,65 +141,72 @@ fn route(
             ))
         }
         (&Method::Get, "/api/plans") => {
-            let plans = storage::load_from_file_workout_plan(WORKOUT_PLAN_FILE)?;
-            let users = storage::load_users(USERS_FILE)?;
-            Ok(json!(
-                plans
-                    .iter()
-                    .filter_map(|plan| {
-                        let editor = plan.editor.as_ref()?;
-                        let user = users.iter().find(|user| user.id() == plan.user_id())?;
-                        Some(json!({"id": editor.id, "name": plan.name(), "user": user.name()}))
-                    })
-                    .collect::<Vec<_>>()
-            ))
+            let user_id = require_user_id(request, conn)?;
+
+            let user_plans = get_user_plans(conn, user_id).map_err(io::Error::other)?;
+
+            Ok(json!(user_plans))
         }
         (&Method::Post, "/api/open") => {
             #[derive(Deserialize)]
             struct OpenPlan {
-                plan_id: u64,
+                plan_id: i64,
             }
+            let user_id = require_user_id(request, conn)?;
+
             let data: OpenPlan = read_json(request)?;
-            let plans = storage::load_from_file_workout_plan(WORKOUT_PLAN_FILE)?;
-            let plan = plans
-                .iter()
-                .find(|plan| {
-                    plan.editor
-                        .as_ref()
-                        .is_some_and(|editor| editor.id == data.plan_id)
-                })
-                .ok_or_else(|| invalid("Saved catalog plan not found."))?;
-            let editor = plan
-                .editor
-                .clone()
-                .ok_or_else(|| invalid("Saved catalog plan not found."))?;
+
+            let plan = get_plan_by_id(conn, user_id, data.plan_id)
+                .map_err(io::Error::other)?
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Plan not found"))?;
+
+            #[derive(Deserialize)]
+            struct PlanContent {
+                days: Vec<PlannedDay>,
+                editor: PlanEditor,
+            }
+
+            let content: PlanContent =
+                serde_json::from_str(&plan.plan_json).map_err(io::Error::other)?;
+
             let draft = Draft {
                 id: *next_id,
-                days: plan.days().to_vec(),
-                editor,
-                owner: Some(plan.user_id()),
+                plan_id: Some(plan.id),
+                name: plan.name,
+                days: content.days,
+                editor: content.editor,
             };
+
             *next_id += 1;
+
             let response = draft.preview();
-            *pending = Some(draft);
+            drafts.insert(user_id, draft);
+
             Ok(response)
         }
         (&Method::Post, "/api/draft") => {
+            let user_id = require_user_id(request, conn)?;
+
             let plan_request: PlanRequest = read_json(request)?;
             let days = plan_request.generate()?;
+
             let draft = Draft {
                 id: *next_id,
+                plan_id: None,
+                name: "AI workout".to_string(),
                 days,
                 editor: PlanEditor {
                     id: 0,
                     settings: plan_request,
                     changes: Vec::new(),
                 },
-                owner: None,
             };
+
             *next_id += 1;
+
             let response = draft.preview();
-            *pending = Some(draft);
+            drafts.insert(user_id, draft);
+
             Ok(response)
         }
         (&Method::Post, "/api/options" | "/api/replace") => {
@@ -206,10 +218,12 @@ fn route(
                 exercise_id: Option<String>,
             }
             let data: ExerciseSlot = read_json(request)?;
-            let draft = pending
-                .as_mut()
+
+            let draft = drafts
+                .get_mut(&require_user_id(request, conn)?)
                 .filter(|draft| draft.id == data.draft_id)
-                .ok_or_else(|| invalid("This draft expired. Generate or reopen a plan."))?;
+                .ok_or_else(|| invalid("Draft not found"))?;
+
             if request.url() == "/api/options" {
                 let day = draft
                     .days
@@ -230,33 +244,39 @@ fn route(
             #[derive(Deserialize)]
             struct SaveRequest {
                 draft_id: u64,
-                user_id: u32,
             }
             let data: SaveRequest = read_json(request)?;
-            let draft = pending
-                .as_ref()
+            let user_id = require_user_id(request, conn)?;
+            let draft = drafts
+                .get(&user_id)
                 .filter(|draft| draft.id == data.draft_id)
-                .ok_or_else(|| invalid("This draft expired. Generate or reopen a plan."))?;
-            let users = storage::load_users(USERS_FILE)?;
-            let user = users
-                .iter()
-                .find(|user| user.id() == draft.owner.unwrap_or(data.user_id))
-                .ok_or_else(|| invalid("Unknown user ID"))?;
-            let mut editor = draft.editor.clone();
-            if draft.owner.is_none() {
-                let plans = storage::load_from_file_workout_plan(WORKOUT_PLAN_FILE)?;
-                editor.id = plans
-                    .iter()
-                    .filter_map(|plan| plan.editor.as_ref().map(|editor| editor.id))
-                    .max()
-                    .unwrap_or_default()
-                    + 1;
-            }
-            let mut plan = WorkoutPlan::new(user.id(), "AI workout".into(), draft.days.clone());
-            plan.editor = Some(editor);
-            storage::save_to_file_workout_plan(&plan, WORKOUT_PLAN_FILE)?;
-            *pending = None;
-            Ok(json!({"message": format!("Saved workout plan for {}.", user.name())}))
+                .ok_or_else(|| invalid("Draft not found"))?;
+            let plan_json = serde_json::to_string(&json!({
+                "days": draft.days,
+                "editor": draft.editor
+            }))?;
+            let plan_id = match draft.plan_id {
+                Some(plan_id) => {
+                    let updated = update_plan(conn, user_id, plan_id, &draft.name, &plan_json)
+                        .map_err(io::Error::other)?;
+
+                    if !updated {
+                        return Err(io::Error::new(io::ErrorKind::NotFound, "Plan not found"));
+                    }
+
+                    plan_id
+                }
+                None => {
+                    insert_plan(conn, user_id, &draft.name, &plan_json).map_err(io::Error::other)?
+                }
+            };
+
+            drafts.remove(&user_id);
+
+            Ok(json!({
+                "id": plan_id,
+                "message": "Workout plan saved."
+            }))
         }
         (&Method::Post, "/api/register") => {
             #[derive(Deserialize)]
