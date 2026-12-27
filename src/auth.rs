@@ -1,7 +1,7 @@
-use ::std::io;
+use std::io;
 use argon2::{
     Argon2,
-    password_hash::{self, PasswordHasher, PasswordVerifier, phc::PasswordHash},
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use sha2::{Digest, Sha256};
 

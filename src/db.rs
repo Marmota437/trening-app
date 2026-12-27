@@ -38,13 +38,13 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
         (), // empty list of parameters.
     )?;
     conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_sessions_user_id 
+        "CREATE INDEX IF NOT EXISTS idx_sessions_user_id
             ON sessions(user_id);
         ",
         (), // empty list of parameters.
     )?;
     conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_workout_plans_user_id 
+        "CREATE INDEX IF NOT EXISTS idx_workout_plans_user_id
             ON workout_plans(user_id);
         ",
         (), // empty list of parameters.
@@ -63,15 +63,6 @@ pub(crate) fn insert_user(
         params![name, email, pass_hash],
         |row| row.get(0),
     )
-}
-
-pub(crate) fn get_password_hash(conn: &Connection, email: &str) -> Result<Option<String>> {
-    conn.query_row(
-        "SELECT pass_hash FROM users WHERE email = ?1",
-        params![email],
-        |row| row.get(0),
-    )
-    .optional()
 }
 
 pub(crate) fn get_user_credentials(

@@ -1,11 +1,10 @@
 use crate::{
-    USERS_FILE, WORKOUT_PLAN_FILE,
-    auth::{RegistrationError, authenticate_user, register_user},
-    create_demo_profiles,
+    auth::{RegistrationError, register_user},
     plan_request::{PlanEditor, PlanRequest, available_splits},
-    storage,
-    workout_plan::{PlannedDay, WorkoutPlan},
-    workout_plan_repository::{get_plan_by_id, get_user_plans, insert_plan, update_plan},
+    workout_plan::PlannedDay,
+    workout_plan_repository::{
+        delete_plan, get_plan_by_id, get_user_plans, insert_plan, update_plan,
+    },
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -24,12 +23,12 @@ struct Draft {
 
 impl Draft {
     fn preview(&self) -> Value {
-        json!({"id": self.id, "plan_id": self.plan_id, "name": self.name, "days": self.days, "editor": self.editor})
+        json!({"id": self.id, "plan_id": self.plan_id, "name": self.name, "days": self.days, "changes": self.editor.changes})
     }
 }
 
 pub(crate) fn serve() -> io::Result<()> {
-    let conn = rusqlite::Connection::open("trening.sqlite3").map_err(io::Error::other)?;
+    let conn = Connection::open("trening.sqlite3").map_err(io::Error::other)?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .map_err(io::Error::other)?;
 
@@ -38,11 +37,7 @@ pub(crate) fn serve() -> io::Result<()> {
     let port = std::env::var("WORKOUT_PORT").unwrap_or_else(|_| "3000".into());
     let port: u16 = port.parse().map_err(|_| invalid("Invalid WORKOUT_PORT"))?;
     let server = Server::http(("127.0.0.1", port)).map_err(io::Error::other)?;
-    if storage::load_users(USERS_FILE)?.is_empty() {
-        create_demo_profiles()?;
-    }
     println!("Workout planner: http://{}", server.server_addr());
-    let mut pending = None;
     let mut next_id = 1;
 
     let mut drafts: HashMap<i64, Draft> = HashMap::new();
@@ -66,8 +61,7 @@ pub(crate) fn serve() -> io::Result<()> {
                 (&Method::Post, "/api/logout") => {
                     logout(&request, &conn).map(|(body, cookie)| (body, Some(cookie)))
                 }
-                _ => route(&mut request, &mut pending, &mut next_id, &conn, &mut drafts)
-                    .map(|body| (body, None)),
+                _ => route(&mut request, &mut next_id, &conn, &mut drafts).map(|body| (body, None)),
             };
             let (status, body, cookie) = match result {
                 Ok((value, cookie)) => (success_status, value, cookie),
@@ -84,7 +78,8 @@ pub(crate) fn serve() -> io::Result<()> {
                 }
             };
 
-            let response = respond(status, "application/json", body.to_string());
+            let response = respond(status, "application/json", body.to_string())
+                .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
             match cookie {
                 Some(header) => response.with_header(header),
                 None => response,
@@ -105,9 +100,8 @@ fn respond(status: u16, content_type: &str, body: String) -> Response<std::io::C
 
 fn route(
     request: &mut Request,
-    pending: &mut Option<Draft>,
     next_id: &mut u64,
-    conn: &rusqlite::Connection,
+    conn: &Connection,
     drafts: &mut HashMap<i64, Draft>,
 ) -> io::Result<Value> {
     match (request.method(), request.url()) {
@@ -118,15 +112,6 @@ fn route(
                 .map_err(|_| io::Error::other("Could not load user"))?
                 .ok_or_else(unauthorized)?;
             Ok(json!({ "id": id, "name": name, "email": email }))
-        }
-        (&Method::Get, "/api/users") => {
-            let users = storage::load_users(USERS_FILE)?;
-            Ok(json!(
-                users
-                    .iter()
-                    .map(|user| json!({"id": user.id(), "name": user.name()}))
-                    .collect::<Vec<_>>()
-            ))
         }
         (&Method::Get, url) if url.starts_with("/api/splits/") => {
             let days = url["/api/splits/".len()..]
@@ -146,6 +131,22 @@ fn route(
             let user_plans = get_user_plans(conn, user_id).map_err(io::Error::other)?;
 
             Ok(json!(user_plans))
+        }
+        (&Method::Delete, url) if url.starts_with("/api/plans/") => {
+            let user_id = require_user_id(request, conn)?;
+            let plan_id = url["/api/plans/".len()..]
+                .parse::<i64>()
+                .map_err(|_| invalid("Invalid plan ID"))?;
+            if !delete_plan(conn, user_id, plan_id).map_err(io::Error::other)? {
+                return Err(io::Error::new(io::ErrorKind::NotFound, "Plan not found"));
+            }
+            if drafts
+                .get(&user_id)
+                .is_some_and(|draft| draft.plan_id == Some(plan_id))
+            {
+                drafts.remove(&user_id);
+            }
+            Ok(json!({"message": "Workout plan deleted."}))
         }
         (&Method::Post, "/api/open") => {
             #[derive(Deserialize)]
@@ -217,10 +218,11 @@ fn route(
                 exercise_index: usize,
                 exercise_id: Option<String>,
             }
+            let user_id = require_user_id(request, conn)?;
             let data: ExerciseSlot = read_json(request)?;
 
             let draft = drafts
-                .get_mut(&require_user_id(request, conn)?)
+                .get_mut(&user_id)
                 .filter(|draft| draft.id == data.draft_id)
                 .ok_or_else(|| invalid("Draft not found"))?;
 
@@ -245,8 +247,8 @@ fn route(
             struct SaveRequest {
                 draft_id: u64,
             }
-            let data: SaveRequest = read_json(request)?;
             let user_id = require_user_id(request, conn)?;
+            let data: SaveRequest = read_json(request)?;
             let draft = drafts
                 .get(&user_id)
                 .filter(|draft| draft.id == data.draft_id)
@@ -310,7 +312,7 @@ fn route(
     }
 }
 
-fn login(request: &mut Request, conn: &rusqlite::Connection) -> io::Result<(Value, Header)> {
+fn login(request: &mut Request, conn: &Connection) -> io::Result<(Value, Header)> {
     #[derive(Deserialize)]
     struct LoginRequest {
         email: String,
@@ -343,7 +345,7 @@ fn login(request: &mut Request, conn: &rusqlite::Connection) -> io::Result<(Valu
     Ok((json!({ "id": id }), cookie))
 }
 
-fn logout(request: &Request, conn: &rusqlite::Connection) -> io::Result<(Value, Header)> {
+fn logout(request: &Request, conn: &Connection) -> io::Result<(Value, Header)> {
     if let Some(token) = session_token(request) {
         crate::auth::invalidate_session(conn, token).map_err(io::Error::other)?;
     }
@@ -389,7 +391,7 @@ fn session_token(request: &Request) -> Option<&str> {
     })
 }
 
-fn require_user_id(request: &Request, conn: &rusqlite::Connection) -> io::Result<i64> {
+fn require_user_id(request: &Request, conn: &Connection) -> io::Result<i64> {
     let unauthorized = || io::Error::new(io::ErrorKind::PermissionDenied, "Unauthorized");
 
     let token = session_token(request).ok_or_else(unauthorized)?;

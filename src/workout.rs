@@ -67,38 +67,4 @@ impl Workout {
     pub(crate) fn sort_workouts_by_date(workouts: &mut Vec<Workout>) {
         workouts.sort_by(|a, b| a.date.cmp(&b.date));
     }
-
-    pub(crate) fn sort_workouts_by_exercise_name(workouts: &mut Vec<Workout>) {
-        workouts.sort_by(|a, b| {
-            let a_exercises = a.exercises.iter().map(|e| &e.name).collect::<Vec<_>>();
-            let b_exercises = b.exercises.iter().map(|e| &e.name).collect::<Vec<_>>();
-            a_exercises.cmp(&b_exercises)
-        });
-    }
-
-    pub(crate) fn sort_workouts_by_total_volume(workouts: &mut Vec<Workout>) {
-        workouts.sort_by(|a, b| {
-            let a_volume: u32 = a
-                .exercises
-                .iter()
-                .map(|e| {
-                    e.sets
-                        .iter()
-                        .map(|s| s.weight_kg as u32 * s.reps as u32)
-                        .sum::<u32>()
-                })
-                .sum();
-            let b_volume: u32 = b
-                .exercises
-                .iter()
-                .map(|e| {
-                    e.sets
-                        .iter()
-                        .map(|s| s.weight_kg as u32 * s.reps as u32)
-                        .sum::<u32>()
-                })
-                .sum();
-            a_volume.cmp(&b_volume)
-        });
-    }
 }

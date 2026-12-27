@@ -10,11 +10,8 @@ pub(crate) struct PlanSummary {
 }
 pub(crate) struct StoredPlan {
     pub id: i64,
-    pub user_id: i64,
     pub name: String,
     pub plan_json: String,
-    pub created_at: i64,
-    pub updated_at: i64,
 }
 
 pub(crate) fn insert_plan(
@@ -53,19 +50,15 @@ pub(crate) fn get_plan_by_id(
     plan_id: i64,
 ) -> Result<Option<StoredPlan>> {
     conn.query_row(
-        "SELECT id, user_id, name, plan_json,
-            created_at, updated_at
+        "SELECT id, name, plan_json
             FROM workout_plans
             WHERE id = ?1 AND user_id = ?2",
         params![plan_id, user_id],
         |row| {
             Ok(StoredPlan {
                 id: row.get(0)?,
-                user_id: row.get(1)?,
-                name: row.get(2)?,
-                plan_json: row.get(3)?,
-                created_at: row.get(4)?,
-                updated_at: row.get(5)?,
+                name: row.get(1)?,
+                plan_json: row.get(2)?,
             })
         },
     )

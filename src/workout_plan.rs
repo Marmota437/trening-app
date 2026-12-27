@@ -85,14 +85,6 @@ impl WorkoutPlan {
         self.user_id
     }
 
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub(crate) fn days(&self) -> &[PlannedDay] {
-        &self.plan
-    }
-
     pub(crate) fn display(&self) {
         println!("  {}", self.name);
         for day in &self.plan {
