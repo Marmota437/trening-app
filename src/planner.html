@@ -14,7 +14,7 @@ form, section { background: #17231e; border: 1px solid #36473e; border-radius: 1
 form { display: grid; gap: 1rem; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 label { display: block; font-size: .9rem; }
-select, input[type=number] { width: 100%; padding: .6rem; margin-top: .35rem; box-sizing: border-box; border: 1px solid #53675b; border-radius: .45rem; background: #101714; color: inherit; }
+select, input:not([type=checkbox],[type=range]) { width: 100%; padding: .6rem; margin-top: .35rem; box-sizing: border-box; border: 1px solid #53675b; border-radius: .45rem; background: #101714; color: inherit; }
 fieldset { min-width: 0; padding: .75rem; border: 1px solid #53675b; border-radius: .45rem; }
 fieldset label { display: inline-block; margin: .25rem .5rem .25rem 0; }
 input { accent-color: #b7eea2; }
@@ -28,10 +28,32 @@ li { margin-block: .4rem; }
 .replace { margin-left: .5rem; padding: .3rem .6rem; font-size: .85rem; }
 #save { margin-top: .7rem; }
 #status { color: #c4d6ca; }
+[hidden] { display: none !important; }
+#auth { max-width: 24rem; margin: 0 auto; }
+#auth h2, #auth-message { margin: 0; }
+#auth-message:empty { display: none; }
+#auth-message { color: #ffb6aa; }
+.secondary, #delete-plan { background: transparent; color: #b7eea2; border: 1px solid #53675b; }
+#delete-plan { color: #ffb6aa; }
+.account { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+#saved-plans button { margin: .75rem .4rem 0 0; }
+.layout > * { min-width: 0; }
 @media (max-width: 45rem) { .layout { grid-template-columns: 1fr; } }
 </style>
 <main>
 <h1>Workout planner</h1>
+<form id="auth" method="post" hidden>
+  <h2 id="auth-title">Sign in</h2>
+  <label id="name-field" hidden>Name<input name="name" autocomplete="name" maxlength="50" disabled></label>
+  <label>Email<input type="email" name="email" autocomplete="email" required></label>
+  <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+  <small id="password-help" hidden>Use at least 8 characters with upper and lower case letters and a number.</small>
+  <p id="auth-message" role="alert"></p>
+  <button id="submit-auth">Sign in</button>
+  <button type="button" class="secondary" id="switch-auth">Create an account</button>
+</form>
+<div id="planner" hidden>
+<div class="account"><strong id="account-name"></strong><button id="logout" class="secondary">Sign out</button></div>
 <div class="layout">
 <form id="settings">
   <div class="row">
@@ -65,15 +87,16 @@ li { margin-block: .4rem; }
   <div id="saved-plans" hidden>
     <label>Saved plans<select id="saved-plan"></select></label>
     <button id="open-plan" class="replace">Open plan</button>
+    <button id="delete-plan" class="replace">Delete plan</button>
   </div>
   <p id="status" role="status">Choose your settings to generate a draft.</p>
   <div id="preview"></div>
   <details id="history" hidden><summary>Exercise change history</summary><ol id="changes"></ol></details>
   <div id="approval" hidden>
-    <label>Save to profile<select id="profile"></select></label>
     <button id="save">Save plan</button>
   </div>
 </section>
+</div>
 </div>
 </main>
 <script>
@@ -82,23 +105,90 @@ const form = byId("settings");
 const range = byId("days");
 const split = byId("split");
 const generate = byId("generate");
-const profile = byId("profile");
+const auth = byId("auth");
+const planner = byId("planner");
+const authMessage = byId("auth-message");
 const save = byId("save");
 const status = byId("status");
 let draftId;
+let previewPlanId;
 let busy = false;
 
-async function api(url, data) {
-  const options = data === undefined ? undefined : {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(data)
-  };
+async function api(url, data, method = data === undefined ? "GET" : "POST") {
+  const options = {method};
+  if (data !== undefined) {
+    options.headers = {"Content-Type": "application/json"};
+    options.body = JSON.stringify(data);
+  }
   const response = await fetch(url, options);
   const result = await response.json();
+  if (response.status === 401 && !planner.hidden) {
+    location.reload();
+  }
   if (!response.ok) throw new Error(result.error);
   return result;
 }
+
+let registering = false;
+function setRegistration(enabled) {
+  registering = enabled;
+  byId("name-field").hidden = !enabled;
+  auth.elements.namedItem("name").disabled = !enabled;
+  auth.elements.namedItem("name").required = enabled;
+  auth.elements.password.autocomplete = enabled ? "new-password" : "current-password";
+  byId("password-help").hidden = !enabled;
+  byId("auth-title").textContent = enabled ? "Create an account" : "Sign in";
+  byId("submit-auth").textContent = enabled ? "Create account" : "Sign in";
+  byId("switch-auth").textContent = enabled ? "Sign in instead" : "Create an account";
+  authMessage.textContent = "";
+}
+
+byId("switch-auth").addEventListener("click", () => setRegistration(!registering));
+auth.addEventListener("submit", async event => {
+  event.preventDefault();
+  const {name, email, password} = Object.fromEntries(new FormData(auth));
+  byId("submit-auth").disabled = byId("switch-auth").disabled = true;
+  authMessage.textContent = "";
+  try {
+    if (registering) {
+      await api("/api/register", {name, email, password});
+      setRegistration(false);
+    }
+    await api("/api/login", {email, password});
+    auth.reset();
+    await loadAccount();
+  } catch (error) {
+    authMessage.textContent = error.message;
+  } finally {
+    byId("submit-auth").disabled = byId("switch-auth").disabled = false;
+  }
+});
+
+async function loadAccount() {
+  const user = await api("/api/me");
+  byId("account-name").textContent = user.name;
+  auth.hidden = true;
+  planner.hidden = false;
+  setEditingBusy(true);
+  try {
+    await Promise.all([updateSplits(), refreshSavedPlans()]);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    setEditingBusy(false);
+  }
+}
+
+byId("logout").addEventListener("click", async () => {
+  setEditingBusy(true);
+  try {
+    await api("/api/logout", {});
+    location.reload();
+  } catch (error) {
+    status.textContent = error.message;
+    setEditingBusy(false);
+  }
+});
 
 async function updateSplits() {
   const days = range.value;
@@ -118,15 +208,11 @@ async function updateSplits() {
 }
 
 range.addEventListener("input", updateSplits);
-updateSplits();
-const profiles = api("/api/users").then(users => {
-  for (const user of users) profile.add(new Option(user.name, user.id));
-}).catch(error => { status.textContent = error.message; });
 
 const savedPlan = byId("saved-plan");
 async function refreshSavedPlans() {
   const plans = await api("/api/plans");
-  savedPlan.replaceChildren(...plans.map(plan => new Option(plan.user + " · " + plan.name + " #" + plan.id, plan.id)));
+  savedPlan.replaceChildren(...plans.map(plan => new Option(plan.name + " #" + plan.id, plan.id)));
   byId("saved-plans").hidden = !plans.length;
 }
 
@@ -141,24 +227,42 @@ function renderHistory(changes) {
   }));
 }
 
-async function showDraft(result) {
+function showDraft(result) {
+  previewPlanId = result.plan_id;
   draftId = result.id;
   byId("preview").replaceChildren(...result.days.map(renderDay));
   renderHistory(result.changes);
-  await profiles;
-  profile.disabled = result.owner !== null;
-  if (result.owner !== null) profile.value = result.owner;
-  byId("approval").hidden = !profile.options.length;
+  byId("approval").hidden = false;
   status.textContent = "Review the plan before saving.";
 }
 
-refreshSavedPlans().catch(error => { status.textContent = error.message; });
+byId("delete-plan").addEventListener("click", async () => {
+  if (busy || !savedPlan.value) return;
+  const id = Number(savedPlan.value);
+  if (!confirm("Delete " + savedPlan.selectedOptions[0].text + " and its change history?")) return;
+  setEditingBusy(true);
+  try {
+    const result = await api("/api/plans/" + id, undefined, "DELETE");
+    if (previewPlanId === id) {
+      byId("preview").replaceChildren();
+      byId("approval").hidden = true;
+      renderHistory([]);
+      previewPlanId = draftId = null;
+    }
+    status.textContent = result.message;
+    await refreshSavedPlans();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    setEditingBusy(false);
+  }
+});
 
 byId("open-plan").addEventListener("click", async () => {
   if (busy) return;
   setEditingBusy(true);
   try {
-    await showDraft(await api("/api/open", {plan_id: Number(savedPlan.value)}));
+    showDraft(await api("/api/open", {plan_id: Number(savedPlan.value)}));
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -186,7 +290,7 @@ form.addEventListener("submit", async event => {
       equipment: values.getAll("equipment"),
       vary_equipment: values.has("variety")
     });
-    await showDraft(result);
+    showDraft(result);
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -269,6 +373,8 @@ function renderDay(day, dayIndex) {
 function setEditingBusy(value) {
   busy = value;
   range.disabled = value;
+  savedPlan.disabled = value;
+  byId("logout").disabled = value;
   save.disabled = value;
   generate.disabled = value || !split.options.length;
   for (const button of document.querySelectorAll(".replace")) button.disabled = value;
@@ -277,16 +383,23 @@ function setEditingBusy(value) {
 save.addEventListener("click", async () => {
   setEditingBusy(true);
   try {
-    const result = await api("/api/save", {draft_id: draftId, user_id: Number(profile.value)});
+    const result = await api("/api/save", {draft_id: draftId});
+    previewPlanId = result.id;
     status.textContent = result.message;
     byId("approval").hidden = true;
     for (const control of byId("preview").querySelectorAll("button, select")) control.remove();
     await refreshSavedPlans();
+    savedPlan.value = String(result.id);
   } catch (error) {
     status.textContent = error.message;
   } finally {
     setEditingBusy(false);
   }
+});
+
+loadAccount().catch(error => {
+  auth.hidden = false;
+  if (error.message !== "Unauthorized") authMessage.textContent = error.message;
 });
 </script>
 </html>

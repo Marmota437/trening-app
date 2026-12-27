@@ -263,7 +263,7 @@ impl PlanRequest {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct PlanEditor {
-    pub(crate) id: u64,
+    pub(crate) id: i64,
     pub(crate) settings: PlanRequest,
     pub(crate) changes: Vec<ExerciseChange>,
 }

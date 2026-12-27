@@ -5,3 +5,4 @@ entries.json
 /meal_plans.json
 /workout_plans.json
 .env
+trening.sqlite3

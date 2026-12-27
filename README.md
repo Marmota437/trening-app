@@ -2,13 +2,13 @@
 
 A Rust prototype for creating, reviewing, and saving AI-assisted workout plans.
 
-**Early prototype.** The app runs locally with sample profiles and data. Account registration, sign-in, personalized meal planning, and automatic adjustments based on workout history are planned.
+**Early prototype.** The web planner runs locally with individual accounts. Personalized meal planning and automatic adjustments based on workout history are planned.
 
 ## What works today
 
 - Generate a 1–7 day workout plan based on experience, goals, available equipment, session length, and the number of exercises per session.
 - Choose a workout split or let the AI pick one. The app validates exercise selections against its catalog and checks for duplicates.
-- Review a draft, replace individual exercises manually or with AI, and save it to a local profile. Saved plans can be reopened and retain their exercise change history.
+- Review a draft, replace individual exercises manually or with AI, and save it to your account. Reopen, update or delete your own plans and review their exercise change history.
 - View sample profiles, workout history, and a one-day meal plan with nutrition totals through the CLI.
 
 ## Run locally
@@ -39,6 +39,14 @@ cargo run -- serve
 
 The web server listens on loopback. Set `WORKOUT_PORT` to change its port.
 
+### Using the web planner
+
+1. Open [Workout Planner](http://127.0.0.1:3000) and choose **Create an account**. Registration signs you in. Returning users can sign in with their email and password.
+2. Choose your equipment, schedule and goals, then select **Generate draft**. Review the exercises and select **Save plan**.
+3. Select a saved plan and choose **Open plan** to edit it. Saving updates that plan. **Delete plan** asks for confirmation and removes the selected plan and its history.
+
+The server creates `trening.sqlite3` in its working directory for accounts, sessions and saved plans. Sessions last 24 hours. **Sign out** ends the current session. Each account has one in-memory draft. Opening another plan, generating a new draft or restarting the server replaces or clears unsaved work.
+
 ### CLI
 
 ```bash
@@ -49,11 +57,15 @@ cargo test
 
 `cargo run` displays the sample profiles and their data. The `plan` command previews a draft and asks which profile should receive it. The CLI uses the local model by default and also accepts `AI_PROVIDER=gemini`.
 
-Profiles, workout history, saved plans, and the sample meal plan are stored in local JSON or JSON Lines files in the working directory.
+The CLI stores demo profiles, workout history, saved plans and sample meals in local JSON and JSON Lines files. These profiles are separate from web accounts.
+
+## Tests
+
+Run `cargo test --locked` on Unix with curl installed. The CLI test checks approval and persistence. The HTTP test starts the server on a temporary loopback port and verifies that two accounts have separate drafts and plans, including after a restart. Both tests use simulated model responses and require no API key.
 
 ## Roadmap
 
-- Account registration, sign-in, and personal profile management.
+- Personal profile management.
 - Personalized meal plans based on preferences, ingredients, and nutrition goals.
 - Workout logging for completed exercises, sets, reps, and weights.
 - Progress tracking for workouts and body weight.
