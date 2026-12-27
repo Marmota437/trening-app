@@ -105,7 +105,7 @@ pub(crate) fn authenticate_user(
     password: &str,
 ) -> Result<Option<i64>, String> {
     let email = email.trim().to_lowercase();
-    let credentials = crate::db::get_user_credetials(conn, &email)
+    let credentials = crate::db::get_user_credentials(conn, &email)
         .map_err(|error| format!("Database error: {error}"))?;
 
     let Some((user_id, hash)) = credentials else {

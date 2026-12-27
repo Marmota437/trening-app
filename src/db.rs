@@ -14,7 +14,11 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY,
             user_id INTEGER NOT NULL,
-            expires_at INTEGER NOT NULL
+            expires_at INTEGER NOT NULL,
+
+            FOREIGN KEY (user_id)
+                REFERENCES users(id)
+                ON DELETE CASCADE
         )",
         (), // empty list of parameters.
     )?;
@@ -22,8 +26,26 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS workout_plans (
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL,
-            file TEXT NOT NULL
+            plan_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+
+            FOREIGN KEY (user_id)
+                REFERENCES users(id)
+                ON DELETE CASCADE
         )",
+        (), // empty list of parameters.
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_user_id 
+            ON sessions(user_id);
+        ",
+        (), // empty list of parameters.
+    )?;
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_workout_plans_user_id 
+            ON workout_plans(user_id);
+        ",
         (), // empty list of parameters.
     )?;
     Ok(())
@@ -34,7 +56,7 @@ pub(crate) fn insert_user(
     name: &str,
     email: &str,
     pass_hash: &str,
-) -> Result<(i64)> {
+) -> Result<i64> {
     conn.query_row(
         "INSERT INTO users (name, email, pass_hash) VALUES (?1, ?2, ?3) RETURNING id",
         params![name, email, pass_hash],
@@ -51,7 +73,10 @@ pub(crate) fn get_password_hash(conn: &Connection, email: &str) -> Result<Option
     .optional()
 }
 
-pub(crate) fn get_user_credetials(conn: &Connection, email: &str) -> Result<Option<(i64, String)>> {
+pub(crate) fn get_user_credentials(
+    conn: &Connection,
+    email: &str,
+) -> Result<Option<(i64, String)>> {
     conn.query_row(
         "SELECT id, pass_hash FROM users WHERE email = ?1",
         params![email],

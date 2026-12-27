@@ -10,6 +10,7 @@ mod user;
 mod web;
 mod workout;
 mod workout_plan;
+mod workout_plan_repository;
 
 use chrono::{Days, Local};
 use meal_plan::{Food, Ingredient, MealPlan, Nutrition, PlannedMeal};
